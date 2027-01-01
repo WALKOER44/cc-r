@@ -1919,7 +1919,14 @@
     if (skillCloseBtn) skillCloseBtn.addEventListener('click', function () { if (skillPanel) skillPanel.classList.add('cr-hide'); });
     if (skillWsBtn) skillWsBtn.addEventListener('click', function () { if (skillPanel) skillPanel.classList.add('cr-hide'); openProjects(); });
     if (skillSessBtn) skillSessBtn.addEventListener('click', function () { if (skillPanel) skillPanel.classList.add('cr-hide'); sessOpen(); });
-    if (themeQEl) themeQEl.addEventListener('input', function () { renderThemes(themeQEl.value || ''); });
+    if (themeQEl) {
+      var _thSearchTimer = 0;
+      themeQEl.addEventListener('input', function () {
+        clearTimeout(_thSearchTimer);
+        var val = themeQEl.value || '';
+        _thSearchTimer = setTimeout(function () { renderThemes(val); }, 55);
+      });
+    }
     if (themeListEl) themeListEl.addEventListener('click', function (ev) {
       var el = ev.target && ev.target.closest ? ev.target.closest('.cr-th-item') : null;
       if (!el) return;
@@ -2460,10 +2467,21 @@
       var mini = vw < 480;
       var dockMini = vw < 690;
       var anchor = computeChatAnchor(vw, vh);
-      var key = compact + '|' + mini + '|' + dockMini + '|' + anchor.bottom;
+      var wrapH = 44;
+      try {
+        var wrapEl = root && root.querySelector ? root.querySelector('#cr-dockwrap') : null;
+        if (wrapEl) {
+          var wh = wrapEl.getBoundingClientRect().height;
+          if (wh > 10) wrapH = Math.round(wh);
+        }
+      } catch (e4) {}
+      var key = compact + '|' + mini + '|' + dockMini + '|' + anchor.bottom + '|' + wrapH;
       if (!force && key === chromeLayout.key) return;
       chromeLayout.key = key;
-      if (root) setCssVar(root, '--cr-dock-bottom', anchor.bottom + 'px');
+      if (root) {
+        setCssVar(root, '--cr-dock-bottom', anchor.bottom + 'px');
+        setCssVar(root, '--cr-dock-h', wrapH + 'px');
+      }
       if (wspill) {
         try {
           wspill.classList.toggle('cr-ws-compact', compact && !mini);
@@ -3180,72 +3198,85 @@
     else renderThemes('');
     positionThemeBtn();
   }
+  var _themeCssCache = {};
+  function markActiveTheme(id) {
+    if (!themeListEl) return;
+    try {
+      var rows = themeListEl.querySelectorAll('.cr-th-item');
+      for (var i = 0; i < rows.length; i++) {
+        var rid = rows[i].getAttribute('data-theme-id') || 'default';
+        rows[i].classList.toggle('on', rid === id);
+      }
+    } catch (e) {}
+  }
   function applyTheme(id, animate) {
     var t = null;
     for (var i = 0; i < THEMES.length; i++) { if (THEMES[i].id === id) { t = THEMES[i]; break; } }
     if (!t) id = 'default';
-    function run() {
-      try {
-        var st = document.getElementById('cr-theme-vars');
-        if (!t) {
-          if (st) st.remove();
-          try { document.documentElement.style.removeProperty('color-scheme'); } catch (e) {}
-          try { localStorage.removeItem('cr_theme_v1'); } catch (e) {}
-          currentThemeId = 'default';
-        } else {
-          if (!st) {
-            st = document.createElement('style');
-            st.id = 'cr-theme-vars';
-            (document.head || document.documentElement).appendChild(st);
-          }
-          var accentSoft = t.accent + '33';
-          st.textContent =
-            ':root, :root[data-mode], html, body, [data-theme] {' +
-            '--cds-ground:' + t.bg + ' !important;' +
-            '--cds-ground-fill:' + t.surface + ' !important;' +
-            '--cds-ground-line:' + t.border + ' !important;' +
-            '--cds-surface:' + t.surface + ' !important;' +
-            '--cds-bg:' + t.bg + ' !important;' +
-            '--cds-text-primary:' + t.text + ' !important;' +
-            '--cds-text-secondary:' + t.text + ' !important;' +
-            '--cds-text-muted:' + t.muted + ' !important;' +
-            '--cds-text-placeholder:' + t.muted + ' !important;' +
-            '--cds-composer-ring:' + t.accent + ' !important;' +
-            '--cds-border-accent:' + t.accent + ' !important;' +
-            '--cds-border-strong:' + t.border + ' !important;' +
-            '--cds-bg-accent-layer:' + accentSoft + ' !important;' +
-            '--cds-page-bg:' + t.bg + ' !important;' +
-            '--bg-000:' + t.bg + ' !important;' +
-            '--bg-100:' + t.bg + ' !important;' +
-            '--bg-200:' + t.surface + ' !important;' +
-            '--bg-300:' + t.surface + ' !important;' +
-            '--bg-400:' + t.border + ' !important;' +
-            '--bg-500:' + t.border + ' !important;' +
-            '}' +
-            'html, body, main, main > div, [role="main"], #main-content, #__next { background-color:' + t.bg + ' !important; color:' + t.text + ' !important; }' +
-            '.bg-bg-000, .bg-bg-100, .bg-bg-200, .bg-bg-300, [class*="bg-bg-000"], [class*="bg-bg-100"] { background-color:' + t.bg + ' !important; }' +
-            'aside, nav { background-color:' + t.surface + ' !important; }';
-          try { document.documentElement.style.setProperty('color-scheme', t.mode === 'light' ? 'light' : 'dark'); } catch (e) {}
-          try { localStorage.setItem('cr_theme_v1', t.id); } catch (e) {}
-          currentThemeId = t.id;
-          log('theme applied', t.id, t.name);
+    try {
+      var st = document.getElementById('cr-theme-vars');
+      if (!t) {
+        if (st) st.remove();
+        try { document.documentElement.style.removeProperty('color-scheme'); } catch (e) {}
+        try { localStorage.removeItem('cr_theme_v1'); } catch (e) {}
+        currentThemeId = 'default';
+      } else {
+        if (!st) {
+          st = document.createElement('style');
+          st.id = 'cr-theme-vars';
+          (document.head || document.documentElement).appendChild(st);
         }
-      } catch (e) { log('theme apply err', String(e && e.message || e).slice(0, 100)); }
-      try { renderThemes(themeQEl ? themeQEl.value : ''); } catch (e) { log('renderThemes err', String(e && e.message || e).slice(0, 120)); }
-    }
-    run();
+        var css = _themeCssCache[t.id];
+        if (!css) {
+          var accentSoft = t.accent + '33';
+          css =
+            ':root,:root[data-mode],html,body,[data-theme]{' +
+            '--cds-ground:' + t.bg + '!important;' +
+            '--cds-ground-fill:' + t.surface + '!important;' +
+            '--cds-ground-line:' + t.border + '!important;' +
+            '--cds-surface:' + t.surface + '!important;' +
+            '--cds-bg:' + t.bg + '!important;' +
+            '--cds-text-primary:' + t.text + '!important;' +
+            '--cds-text-secondary:' + t.text + '!important;' +
+            '--cds-text-muted:' + t.muted + '!important;' +
+            '--cds-text-placeholder:' + t.muted + '!important;' +
+            '--cds-composer-ring:' + t.accent + '!important;' +
+            '--cds-border-accent:' + t.accent + '!important;' +
+            '--cds-border-strong:' + t.border + '!important;' +
+            '--cds-bg-accent-layer:' + accentSoft + '!important;' +
+            '--cds-page-bg:' + t.bg + '!important;' +
+            '--bg-000:' + t.bg + '!important;--bg-100:' + t.bg + '!important;' +
+            '--bg-200:' + t.surface + '!important;--bg-300:' + t.surface + '!important;' +
+            '--bg-400:' + t.border + '!important;--bg-500:' + t.border + '!important;}' +
+            'html,body,main,main>div,[role="main"],#main-content,#__next{background-color:' + t.bg + '!important;color:' + t.text + '!important;}' +
+            '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.bg + '!important;}' +
+            'aside,nav{background-color:' + t.surface + '!important;}';
+          _themeCssCache[t.id] = css;
+        }
+        if (st.textContent !== css) st.textContent = css;
+        try { document.documentElement.style.setProperty('color-scheme', t.mode === 'light' ? 'light' : 'dark'); } catch (e) {}
+        try { localStorage.setItem('cr_theme_v1', t.id); } catch (e) {}
+        currentThemeId = t.id;
+      }
+    } catch (e) { log('theme apply err', String(e && e.message || e).slice(0, 100)); }
+    if (themeListEl && themeListEl.children && themeListEl.children.length) markActiveTheme(currentThemeId);
+    else { try { renderThemes(themeQEl ? themeQEl.value : ''); } catch (e) {} }
   }
-  function renderThemes(filter) {
+  var _themeListSig = '';
+  function renderThemes(filter, force) {
     if (!themeListEl || !themeListEl.isConnected) syncThemeRefs();
     if (!themeListEl) return;
     var arr = (THEMES && THEMES.length) ? THEMES : [];
     var q = String(filter == null ? '' : filter).trim().toLowerCase();
+    var sig = q + '|' + arr.length;
+    if (!force && sig === _themeListSig) return;
+    _themeListSig = sig;
     var html = '';
     if (!q || 'default claude original bawaan'.indexOf(q) >= 0) {
       html += '<div class="cr-th-item' + (currentThemeId === 'default' ? ' on' : '') + '" data-theme-id="default">' +
         '<div class="cr-th-swatches"><span style="background:#1a1917"></span><span style="background:#2b2a28"></span><span style="background:#d97757"></span><span style="background:#f1eee7"></span></div>' +
         '<div class="cr-th-meta"><div class="cr-th-name">Default Claude</div><div class="cr-th-by">bawaan · reset tema</div></div>' +
-        (currentThemeId === 'default' ? '<span class="cr-th-chk">✓</span>' : '') + '</div>';
+        '<span class="cr-th-chk">✓</span></div>';
     }
     var shown = 0;
     for (var i = 0; i < arr.length; i++) {
@@ -3257,7 +3288,7 @@
       html += '<div class="cr-th-item' + (currentThemeId === t.id ? ' on' : '') + '" data-theme-id="' + themeEsc(t.id) + '" title="' + themeEsc(t.desc || '') + '">' +
         '<div class="cr-th-swatches"><span style="background:' + t.bg + '"></span><span style="background:' + t.surface + '"></span><span style="background:' + t.accent + '"></span><span style="background:' + t.accent2 + '"></span></div>' +
         '<div class="cr-th-meta"><div class="cr-th-name">' + themeEsc(t.name) + '</div><div class="cr-th-by">' + themeEsc(t.author || '-') + ' · ' + (t.mode === 'light' ? 'light' : 'dark') + '</div></div>' +
-        (currentThemeId === t.id ? '<span class="cr-th-chk">✓</span>' : '') + '</div>';
+        '<span class="cr-th-chk">✓</span></div>';
     }
     themeListEl.innerHTML = html;
     if (themeSubEl) themeSubEl.textContent = arr.length + ' tema · ' + (q ? (shown + ' cocok') : 'klik langsung pakai');
@@ -4521,6 +4552,7 @@
       }
     }, 800);
   } catch (eBoot) {}
+
 
 
   crSend({ t: 'hello', href: location.href });

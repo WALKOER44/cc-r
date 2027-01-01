@@ -45,13 +45,15 @@ folder** milik operator:
   selalu mendarat di `/new`). Isinya *"Mau pakai workspace mana?"* dengan
   tombol **Pakai default (tanya jawab biasa)** atau pilih workspace lain /
   tambah folder. Bisa ditutup dengan `ESC` tanpa memblokir chat.
-- **Workspace menyatu dengan dock kanan-bawah:** tombol `📁 <nama workspace>`
-  duduk sejajar di dalam pill yang sama dengan **Theme**, **Skill**, dan
-  **Akun** (klik atau `Ctrl+O` untuk ganti workspace); teks `nlw_24 AKA Jayyo`
-  tampil di atas pill dengan path workspace kecil di bawahnya. Posisi cluster
-  dihitung otomatis dari form composer + footer Claude: menempel di dasar
-  window dan naik bila berpotensi menimpa disclaimer/model, jadi footer selalu
-  terbaca utuh. Panel Skill sekarang hanya berisi daftar skill aktif.
+- **Workspace menyatu dengan dock kanan-bawah (liquid glass):** tombol
+  `📁 <nama workspace>` duduk sejajar di dalam pill kaca transparan yang sama
+  dengan **Theme**, **Skill**, dan **Akun** (klik atau `Ctrl+O` untuk ganti
+  workspace); teks `nlw_24 AKA Jayyo` tampil di atas pill dengan path workspace
+  kecil di bawahnya. Posisi cluster dihitung otomatis dari form composer +
+  footer Claude dan panel Theme/Skill selalu diletakkan di atas cluster, jadi
+  tidak ada yang saling menimpa. Ganti tema sekarang instan (update CSS vars
+  + class aktif tanpa rebuild daftar 115 tema). Panel Skill hanya berisi daftar
+  skill aktif.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,

@@ -26,12 +26,15 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
   judul *"Mau pakai workspace mana?"* — tombol **Pakai default (tanya jawab
   biasa)** (`workspacePath` aktif) atau pilih workspace lain / tambah folder;
   bisa ditutup dengan `ESC`. Dipicu juga lewat `window.__crAskWorkspace()`.
-- **UI dirapikan:** workspace digabung ke dock kanan-bawah — tombol
-  `📁 <nama workspace>` sejajar di dalam pill yang sama dengan Theme, Skill,
-  dan Akun; teks `nlw_24 AKA Jayyo` + path workspace tampil di atas pill.
-  Posisi cluster dihitung dinamis terhadap form composer & footer Claude
-  sehingga tidak menimpa disclaimer/model; opsi workspace & sesi dihapus dari
-  panel Skill; drawer/tombol **Sesi Tersimpan** dihapus total dari UI.
+- **UI dirapikan:** workspace digabung ke dock kanan-bawah bergaya liquid
+  glass — tombol `📁 <nama workspace>` sejajar di dalam pill kaca yang sama
+  dengan Theme, Skill, dan Akun; teks `nlw_24 AKA Jayyo` + path workspace
+  tampil di atas pill. Posisi cluster dihitung dinamis terhadap form composer &
+  footer Claude, dan panel Theme/Skill mengikuti tinggi cluster sehingga tidak
+  menimpa header. Ganti tema dioptimalkan: CSS tema di-cache, baris aktif cukup
+  toggle class (tanpa rebuild list), pencarian di-debounce, style tidak lagi
+  memicu reflow daftar. Opsi workspace & sesi dihapus dari panel Skill;
+  drawer/tombol **Sesi Tersimpan** dihapus total dari UI.
 - **Prompt "lanjut" diperkuat:** setelah ganti akun dan user bilang "lanjut",
   AI wajib membaca `RINGKASAN_WORKSPACE.txt` + file workspace, melanjutkan kerja,
   lalu meng-update bagian manual ringkasan (Tentang / Status Pekerjaan / File
