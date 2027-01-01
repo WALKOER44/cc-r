@@ -26,10 +26,11 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
   judul *"Mau pakai workspace mana?"* — tombol **Pakai default (tanya jawab
   biasa)** (`workspacePath` aktif) atau pilih workspace lain / tambah folder;
   bisa ditutup dengan `ESC`. Dipicu juga lewat `window.__crAskWorkspace()`.
-- **UI dirapikan:** widget workspace ala OpenCode di tengah-bawah area chat —
-  baris nama `nlw_24 AKA Jayyo` + `📁 Workspace: <nama> · <path>` (klik untuk
-  ganti workspace); opsi workspace & sesi dihapus dari panel Skill;
-  drawer/tombol **Sesi Tersimpan** dihapus total dari UI.
+- **UI dirapikan:** bar workspace ala OpenCode di bawah area chat (fixed,
+  ngikut saat chat scroll) — kiri `📁 <nama workspace>` untuk ganti workspace,
+  tengah `nlw_24 AKA Jayyo`, kanan path lokasi file; opsi workspace & sesi
+  dihapus dari panel Skill; drawer/tombol **Sesi Tersimpan** dihapus total
+  dari UI.
 - **Prompt "lanjut" diperkuat:** setelah ganti akun dan user bilang "lanjut",
   AI wajib membaca `RINGKASAN_WORKSPACE.txt` + file workspace, melanjutkan kerja,
   lalu meng-update bagian manual ringkasan (Tentang / Status Pekerjaan / File

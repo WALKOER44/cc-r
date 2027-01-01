@@ -1792,9 +1792,10 @@
       '  <div id="cr-sk-list" class="cr-sk-list"></div>',
       '  <div class="cr-sk-foot">Semua skill aktif otomatis di tiap jawaban — tanpa /slash-command.</div>',
       '</div>',
-      '<button type="button" id="cr-wspill" class="cr-wspill cr-hide" title="Ganti workspace">',
+      '<button type="button" id="cr-wspill" class="cr-wspill cr-hide" title="Ganti workspace (Ctrl+O)">',
+      '  <span class="cr-wspill-left"><span class="cr-wspill-ico">' + ICON_FOLDER + '</span><span id="cr-wspill-wsname" class="cr-wspill-wsname"></span></span>',
       '  <span id="cr-wspill-name" class="cr-wspill-name">nlw_24 AKA Jayyo</span>',
-      '  <span class="cr-wspill-ws"><span class="cr-wspill-ico">' + ICON_FOLDER + '</span><span id="cr-wspill-wsname" class="cr-wspill-wsname"></span><span class="cr-wspill-sep">·</span><span id="cr-wspill-path" class="cr-wspill-path"></span></span>',
+      '  <span id="cr-wspill-path" class="cr-wspill-path"></span>',
       '</button>',
       '<div id="cr-dock" class="cr-dock">',
       '  <button type="button" id="cr-theme-btn" class="cr-theme-btn" title="Ganti tema Claude">🎨<span>Theme</span></button>',
@@ -2347,8 +2348,8 @@
     if (skillWsPathEl) skillWsPathEl.textContent = prettyPath(workspacePath);
     if (btnWs) btnWs.title = 'Workspace aktif: ' + workspacePath + ' — klik untuk pilih folder lain';
     if (wspillName) wspillName.textContent = 'nlw_24 AKA Jayyo';
-    if (wspillWsName) wspillWsName.textContent = 'Workspace: ' + projName(workspacePath);
-    if (wspillPath) wspillPath.textContent = prettyPath(workspacePath);
+    if (wspillWsName) wspillWsName.textContent = projName(workspacePath);
+    if (wspillPath) wspillPath.textContent = workspacePath;
     if (wspill) wspill.title = 'Workspace aktif: ' + workspacePath + ' — klik / Ctrl+O untuk ganti';
   }
 
