@@ -2389,10 +2389,72 @@
       return Math.round(best);
     } catch (e) { return 0; }
   }
+  // Cari elemen form composer + footer Claude (disclaimer/model) supaya bar
+  // workspace bisa ditaruh tepat di bawahnya tanpa menimpa teks footer.
+  function findChatForm() {
+    try {
+      var c = getComposer();
+      if (c) {
+        var f = c.closest && c.closest('form');
+        if (f) return f;
+      }
+    } catch (e) {}
+    try {
+      var forms = document.querySelectorAll('form');
+      var best = null;
+      for (var i = 0; i < forms.length; i++) {
+        var el = forms[i];
+        var txt = '';
+        try { txt = String(el.textContent || ''); } catch (e1) {}
+        if (txt.indexOf('Claude is AI') >= 0 || el.querySelector('div[contenteditable="true"], textarea')) {
+          var r = el.getBoundingClientRect();
+          if (!r || r.width < 80 || r.height < 20) continue;
+          if (!best || r.bottom > best.getBoundingClientRect().bottom) best = el;
+        }
+      }
+      if (best) return best;
+    } catch (e2) {}
+    return null;
+  }
+
+  function computeChatAnchor(vw, vh) {
+    var anchor = { bottom: 8, center: Math.round(vw / 2) };
+    var barH = 29;
+    try { if (wspill) barH = Math.round(wspill.getBoundingClientRect().height || 29); } catch (e0) {}
+    var barW = 760;
+    try { if (wspill) barW = Math.round(wspill.getBoundingClientRect().width || 760); } catch (e1) {}
+    try {
+      var form = findChatForm();
+      if (!form) return anchor;
+      var r = form.getBoundingClientRect();
+      if (!r || r.width < 80 || r.height < 20) return anchor;
+      var gap = 8;
+      var center = r.left + r.width / 2;
+      // Default: menempel di dasar window (gaya status bar OpenCode), ikut terus
+      // saat chat di-scroll. Kalau bar akan menimpa footer/model Claude, naikkan
+      // bar ke atas blok form sehingga footer tetap terbaca utuh.
+      var bottom = 8;
+      var barTop = vh - bottom - barH;
+      var barLeft = center - Math.min(barW, vw - 16) / 2;
+      var barRight = barLeft + Math.min(barW, vw - 16);
+      var overlap = !(barTop >= r.bottom + 2 || barTop + barH <= r.top - 2 || barRight <= r.left || barLeft >= r.right);
+      if (overlap) {
+        bottom = Math.round(vh - r.top + gap);
+        if (!isFinite(bottom) || bottom < 4) bottom = 4;
+      }
+      var half = Math.max(40, Math.min(barW, vw - 16) / 2);
+      center = Math.max(half + 8, Math.min(vw - half - 8, center));
+      anchor.bottom = bottom;
+      anchor.center = Math.round(center);
+      return anchor;
+    } catch (e) { return anchor; }
+  }
+
   // Atur posisi & ukuran "island" bawah mengikuti sidebar + lebar window.
   function applyChromeLayout(force) {
     try {
       var vw = window.innerWidth || 1280;
+      var vh = window.innerHeight || 800;
       var sb = detectSidebarRight();
       var left = sb > 0 ? Math.min(sb + 14, Math.round(vw * 0.42)) : 16;
       var dock = root && root.querySelector ? root.querySelector('#cr-dock') : null;
@@ -2403,12 +2465,15 @@
       var compact = avail < 235;
       var mini = avail < 105 || vw < 480;
       var dockMini = vw < 690;
-      var key = left + '|' + Math.round(wmax) + '|' + (compact ? 1 : 0) + '|' + (mini ? 1 : 0) + '|' + (dockMini ? 1 : 0);
+      var anchor = computeChatAnchor(vw, vh);
+      var key = left + '|' + Math.round(wmax) + '|' + (compact ? 1 : 0) + '|' + (mini ? 1 : 0) + '|' + (dockMini ? 1 : 0) + '|' + anchor.bottom + '|' + anchor.center;
       if (!force && key === chromeLayout.key) return;
       chromeLayout.key = key;
       if (wspill) {
         setCssVar(wspill, '--cr-ws-left', left + 'px');
         setCssVar(wspill, '--cr-ws-max', Math.max(44, Math.round(wmax)) + 'px');
+        setCssVar(wspill, '--cr-ws-bottom', anchor.bottom + 'px');
+        setCssVar(wspill, '--cr-ws-center', anchor.center + 'px');
         try {
           wspill.classList.toggle('cr-ws-compact', compact && !mini);
           wspill.classList.toggle('cr-ws-mini', mini);
@@ -2432,6 +2497,8 @@
     if (chromeLayout.bound) return;
     chromeLayout.bound = true;
     try { window.addEventListener('resize', function () { scheduleChromeLayout(); }, { passive: true }); } catch (e) {}
+    try { window.addEventListener('scroll', function () { scheduleChromeLayout(); }, { passive: true, capture: true }); } catch (e) {}
+    try { setInterval(function () { if (_wsPillShown) applyChromeLayout(false); }, 220); } catch (e) {}
     try {
       document.addEventListener('click', function (ev) {
         var t = ev && ev.target;
@@ -4460,6 +4527,7 @@
       }
     }, 800);
   } catch (eBoot) {}
+
   crSend({ t: 'hello', href: location.href });
   return 'injected';
 })();

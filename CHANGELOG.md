@@ -28,9 +28,10 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
   bisa ditutup dengan `ESC`. Dipicu juga lewat `window.__crAskWorkspace()`.
 - **UI dirapikan:** bar workspace ala OpenCode di bawah area chat (fixed,
   ngikut saat chat scroll) — kiri `📁 <nama workspace>` untuk ganti workspace,
-  tengah `nlw_24 AKA Jayyo`, kanan path lokasi file; opsi workspace & sesi
-  dihapus dari panel Skill; drawer/tombol **Sesi Tersimpan** dihapus total
-  dari UI.
+  tengah `nlw_24 AKA Jayyo`, kanan path lokasi file; posisi bar dihitung
+  dinamis terhadap form composer & footer Claude sehingga tidak menimpa
+  disclaimer/model; opsi workspace & sesi dihapus dari panel Skill;
+  drawer/tombol **Sesi Tersimpan** dihapus total dari UI.
 - **Prompt "lanjut" diperkuat:** setelah ganti akun dan user bilang "lanjut",
   AI wajib membaca `RINGKASAN_WORKSPACE.txt` + file workspace, melanjutkan kerja,
   lalu meng-update bagian manual ringkasan (Tentang / Status Pekerjaan / File

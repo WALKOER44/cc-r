@@ -1136,8 +1136,8 @@ html body *:not(#cr-root):not(#cr-root *) {
 #cr-root #cr-wspill.cr-hide { display: none !important; }
 #cr-root #cr-wspill {
   position: fixed !important;
-  left: 50% !important;
-  bottom: 8px !important;
+  left: var(--cr-ws-center, 50%) !important;
+  bottom: var(--cr-ws-bottom, 8px) !important;
   transform: translateX(-50%) !important;
   z-index: 2147483644 !important;
   display: grid !important;
@@ -1213,9 +1213,6 @@ html body *:not(#cr-root):not(#cr-root *) {
 #cr-root #cr-wspill.cr-ws-compact .cr-wspill-path { display: none !important; }
 #cr-root #cr-wspill.cr-ws-compact { grid-template-columns: 1fr auto !important; }
 #cr-root #cr-wspill.cr-ws-mini .cr-wspill-name { display: none !important; }
-@media (max-width: 720px) {
-  #cr-root #cr-wspill { bottom: 56px !important; }
-}
 
 /* ---------- Project picker modal (OpenCode-style) ---------- */
 #cr-root #cr-proj.cr-hide { display: none !important; }

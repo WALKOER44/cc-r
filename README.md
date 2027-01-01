@@ -48,8 +48,11 @@ folder** milik operator:
 - **Bar workspace di bawah chat (ala OpenCode):** bar 3 kolom menempel di
   bawah area chat dan ikut saat chat di-scroll — **kiri** `📁 <nama workspace>`
   (klik untuk ganti workspace), **tengah** `nlw_24 AKA Jayyo`, **kanan** lokasi
-  file (`/path/workspace`). `Ctrl+O` juga membuka picker workspace. Panel Skill
-  sekarang hanya berisi daftar skill aktif.
+  file (`/path/workspace`). Posisi bar dihitung otomatis dari form composer +
+  footer Claude: menempel di dasar window dan naik ke atas composer bila
+  berpotensi menimpa disclaimer/model, jadi footer selalu terbaca utuh.
+  `Ctrl+O` juga membuka picker workspace. Panel Skill sekarang hanya berisi
+  daftar skill aktif.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,
