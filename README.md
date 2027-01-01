@@ -52,8 +52,14 @@ folder** milik operator:
   kecil di bawahnya. Posisi cluster dihitung otomatis dari form composer +
   footer Claude dan panel Theme/Skill selalu diletakkan di atas cluster, jadi
   tidak ada yang saling menimpa. Ganti tema sekarang instan (update CSS vars
-  + class aktif tanpa rebuild daftar 115 tema). Panel Skill hanya berisi daftar
+  + class aktif tanpa rebuild daftar tema). Panel Skill hanya berisi daftar
   skill aktif.
+- **Tema foto (wallpaper):** katalog berisi 11 tema wallpaper 1920x1080
+  (9 koleksi `nlw_24 AKA Jayyo` + 2 baru dari WallpaperWaifu: **Green
+  Butterfly** dan **Gentle Breeze**), di-embed sebagai data URI di
+  `assets/theme_catalog.json`. Tema animasi CSS (`Aurora Borealis`,
+  `Synthwave Sunset`, `Nebula Drift`, `Sakura Dusk`) dan tema video
+  (`Maomao Hypnotic`) sudah dihapus — tidak ada runtime `<video>`/GStreamer.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,

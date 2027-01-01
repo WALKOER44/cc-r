@@ -3,6 +3,22 @@
 Semua perubahan penting dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/) dan penomoran versi SemVer.
 
+## [Unreleased] — 2027-01-01
+
+### Changed — tema foto only (tanpa animasi CSS / video)
+- **Dihapus:** tema animasi CSS `fx-aurora` (Aurora Borealis),
+  `fx-synthwave` (Synthwave Sunset), `fx-nebula` (Nebula Drift),
+  `fx-sakura` (Sakura Dusk), dan tema video `vid-maomao` (Maomao Hypnotic)
+  beserta runtime `<video>`, `EFFECT_CSS`, `dataUriToBlobUrl`,
+  `ensureWallVideo`/`removeWallVideo`, dan guard `window.__CR_VIDEO_OK`.
+- **Ditambah:** 2 tema foto 1920x1080 dari WallpaperWaifu —
+  `wp-green-butterfly` (Green Butterfly) dan `wp-gentle-breeze`
+  (Gentle Breeze); katalog sekarang 11 tema wallpaper foto (9 koleksi +
+  2 baru), semuanya data URI JPEG di `assets/theme_catalog.json`.
+- **Dibersihkan:** injeksi `GST_PLUGIN_PATH`/`__CR_VIDEO_OK` di `src/main.rs`,
+  export `GST_PLUGIN_PATH` di wrapper `~/.local/bin/claude-rust`, CSS
+  `.cr-th-vid`/`.cr-th-fx-*`, serta file `assets/wallpapers/video-butterfly.*`.
+
 ## [0.1.1] — 2027-01-01
 
 ### Changed — workspace-only, hapus session-follow lintas akun

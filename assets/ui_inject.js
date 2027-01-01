@@ -1776,12 +1776,12 @@
       '    <div id="cr-meminfo" class="ag-foot">Memori: —</div>',
       '  </div>',
       '</div>',
-      '<div id="cr-theme-panel" class="cr-theme-panel cr-hide" role="dialog" aria-label="Tema Claude">',
+      '<div id="cr-theme-panel" class="cr-theme-panel cr-hide" role="dialog" aria-label="Tema Wallpaper">',
       '  <div class="cr-th-head">',
-      '    <div><div class="cr-th-title">TEMA CLAUDE</div><div id="cr-th-sub" class="cr-th-sub">Memuat tema…</div></div>',
+      '    <div><div class="cr-th-title">TEMA WALLPAPER</div><div id="cr-th-sub" class="cr-th-sub">Memuat tema…</div></div>',
       '    <button type="button" id="cr-th-x" class="cr-x" title="Tutup">×</button>',
       '  </div>',
-      '  <input id="cr-th-q" class="cr-th-q" type="text" placeholder="Cari tema / author / tag…">',
+      '  <input id="cr-th-q" class="cr-th-q" type="text" placeholder="Cari wallpaper tema…">',
       '  <div id="cr-th-list" class="cr-th-list"></div>',
       '</div>',
       '<div id="cr-skill-panel" class="cr-skill-panel cr-hide" role="dialog" aria-label="Skill aktif">',
@@ -3229,9 +3229,9 @@
         var css = _themeCssCache[t.id];
         if (!css) {
           var accentSoft = t.accent + '33';
-          css =
+          var baseVars =
             ':root,:root[data-mode],html,body,[data-theme]{' +
-            '--cds-ground:' + t.bg + '!important;' +
+            '--cds-ground:' + (t.wallpaper ? t.surface : t.bg) + '!important;' +
             '--cds-ground-fill:' + t.surface + '!important;' +
             '--cds-ground-line:' + t.border + '!important;' +
             '--cds-surface:' + t.surface + '!important;' +
@@ -3247,10 +3247,20 @@
             '--cds-page-bg:' + t.bg + '!important;' +
             '--bg-000:' + t.bg + '!important;--bg-100:' + t.bg + '!important;' +
             '--bg-200:' + t.surface + '!important;--bg-300:' + t.surface + '!important;' +
-            '--bg-400:' + t.border + '!important;--bg-500:' + t.border + '!important;}' +
-            'html,body,main,main>div,[role="main"],#main-content,#__next{background-color:' + t.bg + '!important;color:' + t.text + '!important;}' +
-            '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.bg + '!important;}' +
-            'aside,nav{background-color:' + t.surface + '!important;}';
+            '--bg-400:' + t.border + '!important;--bg-500:' + t.border + '!important;}';
+          if (t.wallpaper) {
+            css = baseVars +
+              'html{background-color:' + t.bg + '!important;background-image:url("' + t.wallpaper + '")!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}' +
+              'body{background:transparent!important;color:' + t.text + '!important;}' +
+              'body>div,#__next,#root,[role="main"],main,main>div,#main-content{background-color:transparent!important;color:' + t.text + '!important;}' +
+              '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.surface + '!important;}' +
+              'aside,nav{background-color:' + (t.sidebar || t.surface) + '!important;backdrop-filter:blur(20px) saturate(150%)!important;-webkit-backdrop-filter:blur(20px) saturate(150%)!important;}';
+          } else {
+            css = baseVars +
+              'html,body,main,main>div,[role="main"],#main-content,#__next{background-color:' + t.bg + '!important;color:' + t.text + '!important;}' +
+              '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.bg + '!important;}' +
+              'aside,nav{background-color:' + t.surface + '!important;}';
+          }
           _themeCssCache[t.id] = css;
         }
         if (st.textContent !== css) st.textContent = css;
@@ -3272,10 +3282,10 @@
     if (!force && sig === _themeListSig) return;
     _themeListSig = sig;
     var html = '';
-    if (!q || 'default claude original bawaan'.indexOf(q) >= 0) {
+    if (!q || 'default tanpa tema original bawaan reset'.indexOf(q) >= 0) {
       html += '<div class="cr-th-item' + (currentThemeId === 'default' ? ' on' : '') + '" data-theme-id="default">' +
         '<div class="cr-th-swatches"><span style="background:#1a1917"></span><span style="background:#2b2a28"></span><span style="background:#d97757"></span><span style="background:#f1eee7"></span></div>' +
-        '<div class="cr-th-meta"><div class="cr-th-name">Default Claude</div><div class="cr-th-by">bawaan · reset tema</div></div>' +
+        '<div class="cr-th-meta"><div class="cr-th-name">Tanpa Tema</div><div class="cr-th-by">bawaan Claude · reset wallpaper</div></div>' +
         '<span class="cr-th-chk">✓</span></div>';
     }
     var shown = 0;
@@ -3285,9 +3295,17 @@
       if (q && hay.indexOf(q) < 0) continue;
       shown++;
       if (shown > 160) break;
+      var sw, kind;
+      if (t.wallpaper) {
+        sw = '<div class="cr-th-swatches cr-th-wall" style="background-image:url(' + t.wallpaper + ')"></div>';
+        kind = 'wallpaper';
+      } else {
+        sw = '<div class="cr-th-swatches"><span style="background:' + t.bg + '"></span><span style="background:' + t.surface + '"></span><span style="background:' + t.accent + '"></span><span style="background:' + t.accent2 + '"></span></div>';
+        kind = (t.mode === 'light' ? 'light' : 'dark');
+      }
       html += '<div class="cr-th-item' + (currentThemeId === t.id ? ' on' : '') + '" data-theme-id="' + themeEsc(t.id) + '" title="' + themeEsc(t.desc || '') + '">' +
-        '<div class="cr-th-swatches"><span style="background:' + t.bg + '"></span><span style="background:' + t.surface + '"></span><span style="background:' + t.accent + '"></span><span style="background:' + t.accent2 + '"></span></div>' +
-        '<div class="cr-th-meta"><div class="cr-th-name">' + themeEsc(t.name) + '</div><div class="cr-th-by">' + themeEsc(t.author || '-') + ' · ' + (t.mode === 'light' ? 'light' : 'dark') + '</div></div>' +
+        sw +
+        '<div class="cr-th-meta"><div class="cr-th-name">' + themeEsc(t.name) + '</div><div class="cr-th-by">' + themeEsc(t.author || '-') + ' · ' + kind + '</div></div>' +
         '<span class="cr-th-chk">✓</span></div>';
     }
     themeListEl.innerHTML = html;
@@ -4552,6 +4570,10 @@
       }
     }, 800);
   } catch (eBoot) {}
+
+
+
+
 
 
 
