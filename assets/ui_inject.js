@@ -1373,7 +1373,7 @@
   patchNetwork();
 
   // ---------------------------------------------------------------- panel UI
-  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillWsName, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl, projAskEl, projDefBtn, projDefName;
+  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillWsName, wspillWsBtn, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl, projAskEl, projDefBtn, projDefName;
   var cbAuto, cbCarry, cbMem, cbUnc, cbPc, memInfo;  var state = null;
   var pending = null;
   var sending = false;
@@ -1792,19 +1792,23 @@
       '  <div id="cr-sk-list" class="cr-sk-list"></div>',
       '  <div class="cr-sk-foot">Semua skill aktif otomatis di tiap jawaban — tanpa /slash-command.</div>',
       '</div>',
-      '<button type="button" id="cr-wspill" class="cr-wspill cr-hide" title="Ganti workspace (Ctrl+O)">',
-      '  <span class="cr-wspill-left"><span class="cr-wspill-ico">' + ICON_FOLDER + '</span><span id="cr-wspill-wsname" class="cr-wspill-wsname"></span></span>',
-      '  <span id="cr-wspill-name" class="cr-wspill-name">nlw_24 AKA Jayyo</span>',
-      '  <span id="cr-wspill-path" class="cr-wspill-path"></span>',
-      '</button>',
-      '<div id="cr-dock" class="cr-dock">',
-      '  <button type="button" id="cr-theme-btn" class="cr-theme-btn" title="Ganti tema Claude">🎨<span>Theme</span></button>',
-      '  <button type="button" id="cr-skill-btn" class="cr-skill-btn" title="Skill aktif">',
-      '    <span class="cr-skill-ico">⚡</span><span class="cr-skill-lbl">Skill</span><span id="cr-skill-count" class="cr-scount">34</span>',
-      '  </button>',
-      '  <button type="button" id="cr-fab" class="cr-fab" title="Switch akun Claude (temp)">',
-      '    <span class="cr-fab-ico">⇄</span><span class="cr-fab-lbl">Akun</span><span id="cr-dot" class="cr-dot"></span>',
-      '  </button>',
+      '<div id="cr-dockwrap" class="cr-dockwrap">',
+      '  <div id="cr-wspill" class="cr-wspill cr-hide" title="Workspace aktif">',
+      '    <span id="cr-wspill-name" class="cr-wspill-name">nlw_24 AKA Jayyo</span>',
+      '    <span id="cr-wspill-path" class="cr-wspill-path"></span>',
+      '  </div>',
+      '  <div id="cr-dock" class="cr-dock">',
+      '    <button type="button" id="cr-wspill-ws" class="cr-wspill-ws" title="Ganti workspace (Ctrl+O)">',
+      '      <span class="cr-wspill-ico">' + ICON_FOLDER + '</span><span id="cr-wspill-wsname" class="cr-wspill-wsname cr-ws-lbl"></span>',
+      '    </button>',
+      '    <button type="button" id="cr-theme-btn" class="cr-theme-btn" title="Ganti tema Claude">🎨<span>Theme</span></button>',
+      '    <button type="button" id="cr-skill-btn" class="cr-skill-btn" title="Skill aktif">',
+      '      <span class="cr-skill-ico">⚡</span><span class="cr-skill-lbl">Skill</span><span id="cr-skill-count" class="cr-scount">34</span>',
+      '    </button>',
+      '    <button type="button" id="cr-fab" class="cr-fab" title="Switch akun Claude (temp)">',
+      '      <span class="cr-fab-ico">⇄</span><span class="cr-fab-lbl">Akun</span><span id="cr-dot" class="cr-dot"></span>',
+      '    </button>',
+      '  </div>',
       '</div>'
     ].join('');
     host.appendChild(r);
@@ -1832,6 +1836,7 @@
     wspill = root.querySelector('#cr-wspill');
     wspillName = root.querySelector('#cr-wspill-name');
     wspillWsName = root.querySelector('#cr-wspill-wsname');
+    wspillWsBtn = root.querySelector('#cr-wspill-ws');
     wspillPath = root.querySelector('#cr-wspill-path');
     projModal = root.querySelector('#cr-proj');
     projQEl = root.querySelector('#cr-pj-q');
@@ -2027,6 +2032,7 @@
     });
     if (btnWs) btnWs.addEventListener('click', function () { openProjects(); });
     if (wspill) wspill.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); openProjects(); });
+    if (wspillWsBtn) wspillWsBtn.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); openProjects(); });
     if (projBdEl) projBdEl.addEventListener('click', function () { closeProjects(); });
     if (projAddBtn) projAddBtn.addEventListener('click', function () { pickNewProject(); });
     if (projDefBtn) projDefBtn.addEventListener('click', function () {
@@ -2418,62 +2424,47 @@
   }
 
   function computeChatAnchor(vw, vh) {
-    var anchor = { bottom: 8, center: Math.round(vw / 2) };
-    var barH = 29;
-    try { if (wspill) barH = Math.round(wspill.getBoundingClientRect().height || 29); } catch (e0) {}
-    var barW = 760;
-    try { if (wspill) barW = Math.round(wspill.getBoundingClientRect().width || 760); } catch (e1) {}
+    var anchor = { bottom: 14 };
+    var clusterH = 78;
+    var wrap = root && root.querySelector ? root.querySelector('#cr-dockwrap') : null;
+    try { if (wrap) { var wr = wrap.getBoundingClientRect(); if (wr.height > 10) clusterH = Math.round(wr.height); } } catch (e0) {}
     try {
       var form = findChatForm();
       if (!form) return anchor;
       var r = form.getBoundingClientRect();
       if (!r || r.width < 80 || r.height < 20) return anchor;
       var gap = 8;
-      var center = r.left + r.width / 2;
-      // Default: menempel di dasar window (gaya status bar OpenCode), ikut terus
-      // saat chat di-scroll. Kalau bar akan menimpa footer/model Claude, naikkan
-      // bar ke atas blok form sehingga footer tetap terbaca utuh.
-      var bottom = 8;
-      var barTop = vh - bottom - barH;
-      var barLeft = center - Math.min(barW, vw - 16) / 2;
-      var barRight = barLeft + Math.min(barW, vw - 16);
-      var overlap = !(barTop >= r.bottom + 2 || barTop + barH <= r.top - 2 || barRight <= r.left || barLeft >= r.right);
+      var bottom = 14;
+      var top = vh - bottom - clusterH;
+      var wrapW = 430;
+      try { if (wrap) wrapW = Math.round(wrap.getBoundingClientRect().width || 430); } catch (e1) {}
+      var wrapRight = vw - 16;
+      var wrapLeft = wrapRight - wrapW;
+      var overlap = !(top >= r.bottom + 2 || top + clusterH <= r.top - 2 || wrapRight <= r.left || wrapLeft >= r.right);
       if (overlap) {
         bottom = Math.round(vh - r.top + gap);
         if (!isFinite(bottom) || bottom < 4) bottom = 4;
       }
-      var half = Math.max(40, Math.min(barW, vw - 16) / 2);
-      center = Math.max(half + 8, Math.min(vw - half - 8, center));
       anchor.bottom = bottom;
-      anchor.center = Math.round(center);
       return anchor;
     } catch (e) { return anchor; }
   }
 
-  // Atur posisi & ukuran "island" bawah mengikuti sidebar + lebar window.
+  // Atur posisi dock + header workspace di kanan-bawah, menghindari footer Claude.
   function applyChromeLayout(force) {
     try {
       var vw = window.innerWidth || 1280;
       var vh = window.innerHeight || 800;
-      var sb = detectSidebarRight();
-      var left = sb > 0 ? Math.min(sb + 14, Math.round(vw * 0.42)) : 16;
       var dock = root && root.querySelector ? root.querySelector('#cr-dock') : null;
-      var dockW = 260;
-      try { if (dock) dockW = Math.round(dock.getBoundingClientRect().width || 260); } catch (e1) {}
-      var avail = Math.max(44, vw - left - dockW - 46);
-      var wmax = Math.min(320, avail);
-      var compact = avail < 235;
-      var mini = avail < 105 || vw < 480;
+      var compact = vw < 900;
+      var mini = vw < 480;
       var dockMini = vw < 690;
       var anchor = computeChatAnchor(vw, vh);
-      var key = left + '|' + Math.round(wmax) + '|' + (compact ? 1 : 0) + '|' + (mini ? 1 : 0) + '|' + (dockMini ? 1 : 0) + '|' + anchor.bottom + '|' + anchor.center;
+      var key = compact + '|' + mini + '|' + dockMini + '|' + anchor.bottom;
       if (!force && key === chromeLayout.key) return;
       chromeLayout.key = key;
+      if (root) setCssVar(root, '--cr-dock-bottom', anchor.bottom + 'px');
       if (wspill) {
-        setCssVar(wspill, '--cr-ws-left', left + 'px');
-        setCssVar(wspill, '--cr-ws-max', Math.max(44, Math.round(wmax)) + 'px');
-        setCssVar(wspill, '--cr-ws-bottom', anchor.bottom + 'px');
-        setCssVar(wspill, '--cr-ws-center', anchor.center + 'px');
         try {
           wspill.classList.toggle('cr-ws-compact', compact && !mini);
           wspill.classList.toggle('cr-ws-mini', mini);
@@ -2530,6 +2521,9 @@
     if (_wsPillShown === show) return;
     _wsPillShown = show;
     if (show) wspill.classList.remove('cr-hide'); else wspill.classList.add('cr-hide');
+    if (wspillWsBtn) {
+      if (show) wspillWsBtn.classList.remove('cr-hide'); else wspillWsBtn.classList.add('cr-hide');
+    }
     if (show) {
       applyChromeLayout(true);
       setTimeout(function () { applyChromeLayout(false); }, 60);
@@ -4527,6 +4521,7 @@
       }
     }, 800);
   } catch (eBoot) {}
+
 
   crSend({ t: 'hello', href: location.href });
   return 'injected';
