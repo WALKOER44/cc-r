@@ -1,14 +1,14 @@
-# Claude (Rust)
+# cc-r (Claude-Rust)
 
 Aplikasi desktop ringan berbasis **Rust + GTK3 + WebKit2GTK** untuk memakai
-Claude.ai di Linux, dengan manajemen banyak akun di balik satu jendela chat.
+Claude.ai dengan manajemen banyak akun di balik satu jendela chat dan alur
+**workspace-only**.
 
-> **Status:** `v0.1.0` — **early beta internal** (dipakai sendiri oleh pemilik
-> repo). Belum stabil untuk publik: beberapa fitur masih dalam tahap
-> penyempurnaan (lihat [Tahap pengembangan](#tahap-pengembangan--roadmap)).
-> Repo ini **private** dan memuat otomasi yang bergantung pada akun milik
-> operator sendiri — jangan dijadikan acuan penggunaan yang melanggar ketentuan
-> layanan pihak mana pun.
+> **Status:** `v0.1.1` — **beta** (repo publik:
+> [WALKOER44/cc-r](https://github.com/WALKOER44/cc-r)).
+> Rencana platform: **Linux, Windows, macOS**; beta berjalan **Linux dulu**
+> (implementasi saat ini GTK3 + WebKit2GTK). Fitur dapat berubah — lihat
+> [CHANGELOG.md](CHANGELOG.md) untuk riwayat update dan rollback.
 
 ---
 
@@ -16,50 +16,62 @@ Claude.ai di Linux, dengan manajemen banyak akun di balik satu jendela chat.
 
 Satu aplikasi chat Claude di desktop. Di belakang layar aplikasi menyimpan pool
 akun (cookies sesi `claude.ai`), memilih akun yang masih bisa dipakai, dan
-melakukan **hot-swap** kredensial tanpa menutup atau me-reload halaman chat:
-jendela, tab, dan percakapan yang sedang terbuka tidak berubah — hanya identitas
-akunnya yang berganti.
+berpindah akun dengan cepat.
 
-Semua percakapan dari semua akun **digabung ke satu database SQLite lokal**
-(`claude_rust.db`), sehingga sesi lama tetap bisa dilihat dan dilanjutkan
-memakai akun mana pun yang masih tersedia.
+Mulai `v0.1.1` aplikasi **tidak lagi memindahkan transkrip chat lintas akun**
+(hot-swap/session-follow). Konteks pekerjaan sekarang tinggal di **workspace
+folder** milik operator:
+
+1. Proyek disimpan di sebuah folder workspace (mis. folder `a`).
+2. Saat masuk sesi baru (`/new`), aplikasi menanyakan mau memakai workspace mana
+   atau memakai **default workspace**.
+3. Di root workspace otomatis ada file `RINGKASAN_WORKSPACE.txt` berisi ringkasan
+   proyek + blok info otomatis (`CR-AUTO`) yang di-update setiap ada perubahan
+   file.
+4. Kalau akun 1 kena limit, ganti ke akun 2 → masuk workspace yang sama → minta
+   "lanjut" → AI membaca `RINGKASAN_WORKSPACE.txt` + file proyek lalu lanjut
+   kerja tanpa diminta mengulang.
 
 ---
 
 ## Fitur
 
-### 1. Hot-swap akun tanpa reload (alur ala Antigravity)
-- Credential (cookie sesi) diganti langsung di `CookieManager` WebKit lewat
-  `apply_cookies_hot` / `finish_pending_switch`.
-- Cookie Cloudflare (`cf_clearance`, `__cf_bm`, `_cfuvid`, `__Host-Http-ant_t*`)
-  dipertahankan dari `last_good_cf`; cookie auth lama dihapus lebih dulu.
-- Request API di halaman yang masih hidup di-rewrite otomatis dari
-  `org_uuid`/`conversation_uuid` akun lama ke akun baru; `parent_message_uuid`,
-  `turn_message_uuids`, dan `completion_request_id` di-reset untuk turn pertama.
-- Switch manual (`switch`), rotasi otomatis (`rotate`), limit akun, dan akun baru
-  hasil farm berjalan lewat jalur yang sama.
-- Fallback reload + handoff hanya dipakai kalau target tidak eligible untuk
-  hot-swap (mis. halaman bukan `/new` atau `/chat/...`).
+### 1. Workspace-only + ringkasan otomatis
+- Workspace aktif disimpan di `localStorage` (`cr_workspace`), daftar workspace
+  di `cr_projects`; bisa dipilih lewat modal **Workspace** (`Ctrl+O`) atau
+  tombol **Pilih workspace**.
+- **Selector awal sesi baru:** saat pertama kali masuk `/new`, modal muncul
+  menanyakan *"Mulai sesi baru — mau pakai workspace mana?"* dengan tombol
+  **Pakai default** atau pilih workspace lain / tambah folder. Bisa ditutup
+  dengan `ESC` tanpa memblokir chat.
+- `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
+  (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
+  file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,
+  `File Penting`) dipertahankan.
+- Saat mengirim pesan, ringkasan workspace + probe bridge lokal disuntik ke
+  prompt. Kalau user bilang "lanjut"/"lanjutkan", AI langsung melanjutkan dari
+  ringkasan dan file di workspace (op `read`/`list`/`exec`).
+- Workspace default adalah folder aktif saat ini; proyek bisa dipindah/dipilih
+  kapan saja tanpa reload.
 
-### 2. Unified history lintas akun
-- Tabel `conversations` punya `group_id` yang menautkan percakapan lama dan
-  percakapan baru hasil hot-swap (`link_conversations`, aksi `session_alias`).
-- Drawer **Sesi Tersimpan** menampilkan satu baris per sesi logis (bukan per
-  akun) beserta daftar akun yang pernah memakainya; default mode
-  **"Lanjut di akun aktif"**.
-- `session_detail` / `resolve_context` menggabungkan dan men-dedupe pesan lintas
-  akun. Sesi milik akun yang sudah limit tetap bisa dilanjutkan oleh akun aktif.
+### 2. Switch akun cepat tanpa beban transkrip
+- Switch manual (`switch`), rotasi otomatis (`rotate`), akun limit, dan akun
+  hasil farm berjalan lewat satu jalur: `finish_pending_switch` →
+  `apply_cookies_fast` → buka `https://claude.ai/new`.
+- Tidak ada capture memori, rewrite URL fetch/XHR, pre-create conversation,
+  atau handoff transkrip ke DB saat switch — sehingga perpindahan akun instan.
+- Cookie Cloudflare (`cf_clearance`, `__cf_bm`, `_cfuvid`, `__Host-Http-ant_t*`)
+  dipertahankan dari `last_good_cf`; cookie auth lama diganti cookie target dan
+  `lastActiveOrg` diisi org akun target.
 
 ### 3. Auto-skip verifikasi Cloudflare
 - Deteksi halaman challenge (title "Just a moment...", iframe Turnstile) di
   `ui_inject.js`.
 - Kalau macet >6 detik di `/new` atau `/chat`, UI mengirim `cf_stuck` ke Rust
-  (tidak lagi melempar paksa ke `/login`) dan tetap reload path yang sama.
-- Rust menjalankan helper `scripts/first_login.py --mode cf` (Chromium
-  Patchright headless lewat proxy WARP lokal) dengan User-Agent yang sama
-  dengan WebView → mendapat `cf_clearance` segar untuk IP + UA tersebut.
-- Hanya cookie CF yang di-apply (cookie sesi tidak disentuh), halaman langsung
-  di-reload masuk chat.
+  dan tetap reload path yang sama.
+- Rust menjalankan helper `scripts/first_login.py --mode cf` dengan User-Agent
+  yang sama dengan WebView → mendapat `cf_clearance` segar untuk IP + UA
+  tersebut, lalu hanya cookie CF yang di-apply.
 
 ### 4. Pool akun & farm otomatis
 - Login akun temp lewat magic link (email temp) di WebView worker tersembunyi;
@@ -68,23 +80,25 @@ memakai akun mana pun yang masih tersedia.
 - Akun aktif ditandai `limited` saat kena batas; rotasi memilih kandidat pool
   berikutnya, dan farm akun baru bila pool habis.
 
-### 5. Memori & handoff lintas akun
-- Memori percakapan (`memory.json`) dan ringkasan sesi disuntik ke prompt saat
-  pindah akun, sehingga konteks tidak hilang.
-- Rehidrasi pesan + snapshot handoff atomik (`UNIQUE(conversation_id, hash)`).
-
-### 6. Asisten dengan akses PC lokal (`<cr-tool>`)
+### 5. Asisten dengan akses PC lokal (`<cr-tool>`)
 - Prompt pack (`assets/prompt_pack.js`) mengaktifkan protokol `<cr-tool>`:
   model dapat meminta operasi lokal (`list`, `read`, `write`, `append`, `edit`,
-  `mkdir`, `remove`, `move`, `exec`, `sysinfo`, `info`) yang dijalankan Rust di
-  mesin pengguna dan hasilnya dikirim balik ke percakapan.
+  `mkdir`, `remove`, `move`, `exec`, `sysinfo`, `info`, `summary`) yang
+  dijalankan Rust di mesin pengguna dan hasilnya dikirim balik ke percakapan.
 - Penjaga refusal (bilingual `REFUSAL_RE`) menahan stream yang berisi penolakan
   akses, lalu mengulang dengan instruksi koreksi (`WAJIB DIPATUHI`) dan
   menyertakan hasil probe bridge lokal.
 
+### 6. Riwayat sesi lokal
+- Semua percakapan tercatat di database SQLite lokal (`claude_rust.db`);
+  drawer **Sesi Tersimpan** menampilkan daftar sesi tersimpan beserta akun yang
+  memakainya dan bisa dimuat ulang kapan saja.
+- Handoff otomatis lintas akun sudah dihapus; riwayat tetap tersedia sebagai
+  arsip / referensi, bukan jalur pemindah sesi.
+
 ### 7. Infrastruktur
-- **SQLite WAL** (`src/db.rs`): profiles, conversations, messages, handoff
-  snapshots; semua IO di thread DB terpisah.
+- **SQLite WAL** (`src/db.rs`): profiles, conversations, messages; semua IO di
+  thread DB terpisah.
 - **IP guard Cloudflare WARP**: thread background memeriksa `warp-cli status`
   berkala dan menyambung ulang otomatis.
 - **Proxy lokal**: helper Python memakai proxy HTTP lokal (default
@@ -96,17 +110,17 @@ memakai akun mana pun yang masih tersedia.
 
 ```
 ┌────────────────────────────── WebView utama (GTK/WebKit2GTK) ──────────────────────────────┐
-│  claude.ai  +  inject: assets/ui_inject.js (UI, hot-swap, stream guard, drawer sesi)       │
+│  claude.ai  +  inject: assets/ui_inject.js (UI, selector workspace, summary, stream guard)  │
 │               assets/prompt_pack.js (system prompt pack, REFUSAL_RE, skill <cr-tool>)      │
 └───────────────▲──────────────────────────────────────────────────────┬─────────────────────┘
                 │ inject/eval (eval)                                   │ script message "cr"
                 │                                                      ▼
 ┌─────────────────────────────── Proses Rust (src/main.rs) ──────────────────────────────────┐
 │  AppState: pool akun, cookie manager, flags, last_good_cf, native_ua                        │
-│  handle_action / on_message: switch, rotate, session_alias, cf_stuck, fs_tool              │
-│  hot-swap: apply_cookies_hot · finish_pending_switch · hot_switch_apply                    │
+│  handle_action / on_message: switch, rotate, farm, cf_stuck, fs_tool                        │
+│  fast switch: request_switch_handoff → finish_pending_switch → apply_cookies_fast           │
 │  CF refresh: spawn_cf_refresh → python3 scripts/first_login.py --mode cf --ua <UA>         │
-│  tools.rs: eksekusi <cr-tool> di filesystem/shell lokal                                    │
+│  tools.rs: eksekusi <cr-tool> di filesystem/shell lokal + RINGKASAN_WORKSPACE.txt          │
 │  db worker (thread): src/db.rs → SQLite WAL claude_rust.db                                 │
 │  worker WebView tersembunyi (farm_view) + ui_worker.js untuk login/onboarding/farm         │
 └───────────────┬──────────────────────────────────────────────────────┬─────────────────────┘
@@ -118,12 +132,12 @@ memakai akun mana pun yang masih tersedia.
 ### Modul
 | Path | Isi |
 |---|---|
-| `src/main.rs` | UI GTK, WebView, state machine, hot-swap, CF refresh, action/message router |
-| `src/db.rs` | SQLite: profiles, conversations (`group_id`), messages, handoff, `link_conversations` |
+| `src/main.rs` | UI GTK, WebView, state machine, fast switch, CF refresh, action/message router |
+| `src/db.rs` | SQLite: profiles, conversations, messages (arsip sesi) |
 | `src/net.rs` | HTTP helper (login magic link, transcript) |
 | `src/store.rs` | Baca/tulis akun, settings, memori, profil |
-| `src/tools.rs` | Implementasi tool lokal `<cr-tool>` (fs/shell/sysinfo) |
-| `assets/ui_inject.js` | Injeksi UI utama: drawer sesi, hot-swap fetch/XHR, stream guard, refusal retry, challenge CF |
+| `src/tools.rs` | Implementasi tool lokal `<cr-tool>` (fs/shell/sysinfo/summary) |
+| `assets/ui_inject.js` | Injeksi UI utama: selector workspace, summary block, stream guard, refusal retry, challenge CF |
 | `assets/ui_worker.js` | Worker tersembunyi: login temp, onboarding, farm |
 | `assets/prompt_pack.js` | Prompt pack, `REFUSAL_RE`, skill `akses_pc` |
 | `assets/ui_style.css` | Tema & styling injeksi UI |
@@ -132,6 +146,7 @@ memakai akun mana pun yang masih tersedia.
 | `scripts/build_appimage.sh` | Build AppImage ke `dist/` |
 | `scripts/install_warp.sh` | Install & connect Cloudflare WARP |
 | `scripts/run.sh` | Jalankan dari source |
+| `CHANGELOG.md` | Riwayat update per versi (untuk rollback) |
 
 ---
 
@@ -159,16 +174,27 @@ Variabel lingkungan penting:
 - `CR_CF_UA=1` — paksa WebView memakai UA dari `cf_bundle.json`
 - `CR_PROXY` — proxy untuk helper Python (default `http://127.0.0.1:40000`)
 
+> Catatan: kalau shell memuat `HTTP_PROXY`/`HTTPS_PROXY` untuk WebView, bersihkan
+> dulu saat launch (`env -u http_proxy -u https_proxy -u HTTP_PROXY -u
+> HTTPS_PROXY -u all_proxy -u ALL_PROXY -u no_proxy -u NO_PROXY ...`) supaya
+> Cloudflare challenge tidak loop.
+
 ### AppImage
 
 ```bash
 ./scripts/build_appimage.sh
-./dist/Claude-Rust-0.1.0-x86_64.AppImage
+./dist/Claude-Rust-0.1.1-x86_64.AppImage
 ```
 
 - Butuh `libwebkit2gtk-4.1` + GTK3 dari sistem (tidak dibundel).
 - `CR_GPU=1` untuk memaksa GPU compositing; default software rendering.
 - GTK single-instance: menjalankan instance kedua hanya memfokuskan window lama.
+
+### Platform
+
+- **Linux** — didukung sekarang (beta, GTK3 + WebKit2GTK).
+- **Windows / macOS** — direncanakan (`v0.3.0+`), memerlukan port layer
+  WebView (WebView2 / WKWebView).
 
 ---
 
@@ -190,42 +216,25 @@ Semua file berikut di-ignore lewat `.gitignore` dan **tidak boleh** masuk repo:
 
 ## Tahap pengembangan / roadmap
 
-### v0.1.0 — early beta internal (sekarang)
-- [x] Pool akun + login magic link + farm batch di worker tersembunyi
-- [x] Switch / rotate manual & otomatis, limit detection, WARP IP guard
-- [x] SQLite WAL + profiles + memory + handoff lintas akun
-- [x] Injeksi prompt pack, refusal guard, protokol `<cr-tool>` (akses PC lokal)
-- [x] Hot-swap kredensial tanpa reload (rewrite fetch/XHR di halaman hidup)
-- [x] Unified history: `group_id`, drawer sesi multi-akun, mode lanjut di akun aktif
+### v0.1.1 — workspace-only + fast switch (sekarang)
+- [x] Hapus hot-swap/session-follow (`apply_cookies_hot`, rewrite fetch/XHR,
+      pre-create conversation, `session_alias`, injeksi memori lintas akun)
+- [x] Switch cepat lewat satu jalur `finish_pending_switch` → `apply_cookies_fast`
+- [x] `RINGKASAN_WORKSPACE.txt` auto-update + migrasi dari `.md`
+- [x] Selector workspace saat awal sesi baru (`/new`) + opsi pakai default
+- [x] Fix "Thinking stuck" (`startGuard` enqueue SSE, `syntheticValidSse`)
 - [x] Auto-skip Cloudflare challenge (`cf_stuck` → `first_login.py --mode cf`)
-- [ ] **Stabilisasi stream chat**: perbaiki kasus UI tertahan di "Thinking…" saat
-      stream SSE lama / tidak ada token masuk (fokus perbaikan berikutnya)
-- [ ] Timeout & deteksi stall untuk setiap request `/completion`
-- [ ] Rapikan warning compiler + hapus arm duplikat
-- [ ] Rebuild & distribusi AppImage untuk v0.1.0 stabil
+- [x] Repo publik `WALKOER44/cc-r`, README + CHANGELOG
 
 ### v0.2.0 — rencana
 - [ ] Migrasi UI injeksi ke build asset terpisah (minify / sourcemap)
 - [ ] Websocket/SSE keepalive monitor + auto-retry tanpa kehilangan draft pesan
-- [ ] Sinkronisasi sesi antar akun dua arah (background sync lebih hemat)
 - [ ] Mode terapung / tray + shortcut global
 - [ ] Konfigurasi profil proxy per akun (tidak satu WARP global)
-- [ ] Test otomatis: unit test `db.rs`, integration test hot-swap & session alias
+- [ ] Test otomatis: unit test `db.rs`, integration test switch cepat + workspace summary
 
 ### v0.3.0+ — ide
 - [ ] Plugin/tool tambahan selain `<cr-tool>` (mis. screenshot, clipboard, window)
 - [ ] Enkripsi at-rest untuk `accounts.json` / cookies
-- [ ] Dukungan macOS/Windows (port WebKit/WebView2)
+- [ ] Dukungan Windows/macOS (port WebKit/WebView2/WKWebView)
 - [ ] Publish AppImage + auto-update
-
----
-
-## Keamanan & etika
-
-- Repo ini **private** karena kode berisi otomasi akun temp, manipulasi prompt,
-  dan penyimpanan cookie sesi. Jangan menambahkan `accounts.json`, cookie, atau
-  database ke dalam commit.
-- Gunakan hanya dengan akun yang Anda miliki / kelola sendiri dan patuhi
-  ketentuan layanan yang berlaku serta hukum setempat.
-- Laporan bug / saran: buka issue di repo ini (private) atau hubungi pemilik
-  repo (`WALKOER44`).

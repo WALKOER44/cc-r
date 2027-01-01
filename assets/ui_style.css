@@ -1231,6 +1231,36 @@ html body *:not(#cr-root):not(#cr-root *) {
   color: #e9e5dc !important;
   overflow: hidden !important;
 }
+#cr-root .cr-pj-ask {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 8px 4px 6px !important;
+}
+#cr-root .cr-pj-ask.cr-hide { display: none !important; }
+#cr-root .cr-pj-ask-title {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: #f0ece3 !important;
+  padding: 2px 6px !important;
+}
+#cr-root .cr-pj-def {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(217, 119, 87, 0.45) !important;
+  background: rgba(217, 119, 87, 0.14) !important;
+  color: #f4d3c4 !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  cursor: pointer !important;
+  transition: background 0.12s ease, color 0.12s ease !important;
+}
+#cr-root .cr-pj-def:hover { background: rgba(217, 119, 87, 0.24) !important; color: #ffffff !important; }
 #cr-root .cr-pj-qwrap {
   display: flex !important;
   align-items: center !important;

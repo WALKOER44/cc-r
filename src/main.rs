@@ -680,132 +680,6 @@ fn add_cookie_next(
     }
 }
 
-type HotDone = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
-
-fn apply_cookies_hot(
-    cm: &CookieManager,
-    cookies: BTreeMap<String, String>,
-    org: &str,
-    done: HotDone,
-) {
-    // Hot swap ala Antigravity: ganti cookie auth langsung di CookieManager tanpa
-    // load_uri / reload. Cookie CF tetap dipertahankan (dari target/last_good_cf).
-    let gen = APPLY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    let cm = cm.clone();
-    let org = org.to_string();
-    let mut target = cookies;
-    if !org.is_empty() && !target.contains_key("lastActiveOrg") {
-        target.insert("lastActiveOrg".to_string(), org);
-    }
-    glib::timeout_add_local_once(Duration::from_millis(5), move || {
-        if APPLY_GEN.load(Ordering::SeqCst) != gen {
-            return;
-        }
-        let cm2 = cm.clone();
-        let done2 = done.clone();
-        cm.cookies("https://claude.ai/", None::<&gio::Cancellable>, move |res| {
-            if APPLY_GEN.load(Ordering::SeqCst) != gen {
-                return;
-            }
-            let stale_names = [
-                "sessionKey",
-                "sessionKeyLC",
-                "sessionKeyV3",
-                "sessionKeyV3LC",
-                "lastActiveOrg",
-                "routingHint",
-                "__ssid",
-                "ion-vk",
-                "activitySessionId",
-                "activitySessionIdV2",
-                "CH-prefetch",
-                "CH-exp",
-                "__Secure-next-auth.session-token",
-            ];
-            let mut to_delete: Vec<soup::Cookie> = Vec::new();
-            if let Ok(list) = res {
-                for mut c in list {
-                    let name = c.name().map(|s| s.to_string()).unwrap_or_default();
-                    let domain = c.domain().map(|s| s.to_string()).unwrap_or_default();
-                    if domain.contains("claude.ai") && stale_names.contains(&name.as_str()) {
-                        to_delete.push(c);
-                    }
-                }
-            }
-            let mut q: VecDeque<(String, String)> = VecDeque::new();
-            for (k, v) in target.into_iter() {
-                if !v.is_empty() {
-                    q.push_back((k, v));
-                }
-            }
-            log(&format!(
-                "cookie hot: delete {} auth lama, add {} cookie target",
-                to_delete.len(),
-                q.len()
-            ));
-            delete_cookie_next_hot(cm2, to_delete, q, done2);
-        });
-    });
-}
-
-fn delete_cookie_next_hot(
-    cm: CookieManager,
-    mut existing: Vec<soup::Cookie>,
-    queue: VecDeque<(String, String)>,
-    done: HotDone,
-) {
-    match existing.pop() {
-        Some(mut c) => {
-            let cm2 = cm.clone();
-            cm.delete_cookie(&mut c, None::<&gio::Cancellable>, move |_res| {
-                delete_cookie_next_hot(cm2, existing, queue, done);
-            });
-        }
-        None => add_cookie_next_hot(cm, Rc::new(RefCell::new(queue)), done),
-    }
-}
-
-fn add_cookie_next_hot(
-    cm: CookieManager,
-    queue: Rc<RefCell<VecDeque<(String, String)>>>,
-    done: HotDone,
-) {
-    let item = { queue.borrow_mut().pop_front() };
-    match item {
-        Some((name, value)) => {
-            let host_only = name.starts_with("__Host-") || name.starts_with("__Secure-");
-            let domain = if host_only { "claude.ai" } else { ".claude.ai" };
-            let http_only = matches!(
-                name.as_str(),
-                "sessionKey"
-                    | "cf_clearance"
-                    | "__cf_bm"
-                    | "__Host-Http-ant_t4"
-                    | "sessionKeyLC"
-                    | "__Secure-next-auth.session-token"
-            );
-            let mut c = soup::Cookie::new(&name, &value, domain, "/", 2592000);
-            c.set_http_only(http_only);
-            c.set_secure(true);
-            let cm2 = cm.clone();
-            let q2 = queue.clone();
-            let done2 = done.clone();
-            let name_log = name.clone();
-            cm.add_cookie(&mut c, None::<&gio::Cancellable>, move |res| {
-                if let Err(e) = res {
-                    log(&format!("hot add_cookie {name_log} failed: {e}"));
-                }
-                add_cookie_next_hot(cm2, q2, done2);
-            });
-        }
-        None => {
-            if let Some(mut f) = done.borrow_mut().take() {
-                f();
-            }
-        }
-    }
-}
-
 // --------------------------------------------------------------- renderer state
 
 fn build_state(st: &AppState) -> Value {
@@ -1142,27 +1016,8 @@ fn start_switch(st: &mut AppState, target_id: &str, kind: &str) -> Result<(), St
     st.flags.login_status = format!("Menyiapkan akun {} di latar belakang…", target.email);
     clear_login_fields(st);
     st.flags.login_status = format!("Menyiapkan akun {} di latar belakang…", target.email);
-    let uri = st.view.uri().map(|s| s.to_string()).unwrap_or_default();
-    let can_capture = st.settings.memory
-        && st.active.logged_in
-        && !st.active.email.is_empty()
-        && uri.starts_with("https://claude.ai/");
-    if can_capture {
-        st.flags.memory_capturing = true;
-        st.flags.capture_started = Some(Instant::now());
-        st.flags.capture_job = CaptureJob::Switch {
-            target_id: target_id.to_string(),
-            kind: kind.to_string(),
-        };
-        st.flags.login_status = "Menyimpan memori percakapan aktif…".to_string();
-        let js = format!(
-            "window.__crCaptureMemory && window.__crCaptureMemory({});",
-            json!({"org": st.active.org_uuid, "email": st.active.email})
-        );
-        eval(&st.view, js);
-    } else {
-        direct_switch(st, target_id, kind, false);
-    }
+    // Workspace-only: switch langsung tanpa capture memori / handoff transkrip.
+    direct_switch(st, target_id, kind, false);
     Ok(())
 }
 
@@ -1203,151 +1058,14 @@ fn direct_switch(st: &mut AppState, target_id: &str, kind: &str, continued: bool
 }
 
 fn request_switch_handoff(st: &mut AppState, p: PendingSwitch) {
-    if p.kind == "session" || st.db_tx.is_none() {
-        finish_pending_switch(st, &p);
-        return;
-    }
-    let req_id = next_req_id();
-    let from_account_id = if st.active.account_id.is_empty() {
-        format!("email:{}", st.active.email)
-    } else {
-        st.active.account_id.clone()
-    };
-    let from_email = if st.active.email.is_empty() {
-        st.memory.from_email.clone().unwrap_or_default()
-    } else {
-        st.active.email.clone()
-    };
-    let input = db::HandoffInput {
-        req_id,
-        from_account_id,
-        from_email,
-        to_account_id: p.target_id.clone(),
-        to_email: p.email.clone(),
-        transcript: st.memory.transcript.clone(),
-        uuid: st.memory.uuid.clone().unwrap_or_default(),
-        name: st.memory.name.clone().unwrap_or_default(),
-        updated_at: st.memory.conversation_updated_at.clone().unwrap_or_default(),
-        messages: Vec::new(),
-        tail_n: db::HANDOFF_TAIL_MESSAGES,
-    };
-    st.flags.pending_switch = Some(p);
-    st.flags.handoff_started = Some(Instant::now());
-    if let Some(tx) = &st.db_tx {
-        let _ = tx.send(DbReq::Handoff { req_id, input });
-        log(&format!("handoff: queued req={req_id} (background db)"));
-    }
-    st.flags.login_status = "Menyimpan snapshot & handoff konteks…".to_string();
-}
-
-#[derive(Clone, Default)]
-struct HotSnapshot {
-    old_org: String,
-    old_email: String,
-    old_account_id: String,
-    old_conv: String,
-    old_logged_in: bool,
-    old_uri: String,
-}
-
-fn chat_conv_from_uri(uri: &str) -> String {
-    if let Some(pos) = uri.find("/chat/") {
-        let rest = &uri[pos + 6..];
-        let end = rest
-            .find(|c: char| c == '/' || c == '?' || c == '#')
-            .unwrap_or(rest.len());
-        return rest[..end].to_string();
-    }
-    String::new()
-}
-
-fn hot_snapshot(st: &AppState) -> HotSnapshot {
-    let uri = st.view.uri().map(|s| s.to_string()).unwrap_or_default();
-    HotSnapshot {
-        old_org: st.active.org_uuid.clone(),
-        old_email: st.active.email.clone(),
-        old_account_id: st.active.account_id.clone(),
-        old_conv: chat_conv_from_uri(&uri),
-        old_logged_in: st.active.logged_in,
-        old_uri: uri,
-    }
-}
-
-fn hot_switch_eligible(h: &HotSnapshot, target_has_session: bool, new_org: &str) -> bool {
-    h.old_logged_in
-        && !h.old_email.is_empty()
-        && !h.old_org.is_empty()
-        && !new_org.is_empty()
-        && target_has_session
-        && h.old_uri.starts_with("https://claude.ai/")
-        && (h.old_uri.contains("/chat/") || h.old_uri.ends_with("/new"))
-}
-
-fn hot_switch_apply(
-    st: &AppState,
-    h: &HotSnapshot,
-    target_id: &str,
-    target_email: &str,
-    new_org: &str,
-    cookies: BTreeMap<String, String>,
-    kind: &str,
-) {
-    if st.settings.memory {
-        let mval = json!({
-            "enabled": st.settings.memory,
-            "transcript": st.memory.transcript.clone(),
-            "chars": st.memory.chars,
-            "updated_at": st.memory.saved_at,
-            "saved_at": st.memory.saved_at,
-            "from_email": st.memory.from_email,
-        });
-        eval(
-            &st.view,
-            format!("window.__crSetMemory && window.__crSetMemory({});", mval),
-        );
-    }
-    let info = json!({
-        "oldOrg": h.old_org.clone(),
-        "newOrg": new_org,
-        "oldEmail": h.old_email.clone(),
-        "oldAccountId": h.old_account_id.clone(),
-        "newEmail": target_email,
-        "targetId": target_id,
-        "oldConv": h.old_conv.clone(),
-        "kind": kind,
-    });
-    eval(
-        &st.view,
-        format!("window.__crHotSwapBegin && window.__crHotSwapBegin({});", info),
-    );
-    let view_done = st.view.clone();
-    let target_id_owned = target_id.to_string();
-    let done: HotDone = Rc::new(RefCell::new(Some(Box::new(move || {
-        eval(
-            &view_done,
-            format!(
-                "window.__crHotSwapApplied && window.__crHotSwapApplied({{ok:true,targetId:{}}});",
-                json!(target_id_owned)
-            ),
-        );
-    }))));
-    apply_cookies_hot(&st.cm, cookies, new_org, done);
-    log(&format!(
-        "hot switch -> {target_email} (kind={kind}, org {} -> {}, conv={})",
-        h.old_org,
-        new_org,
-        if h.old_conv.is_empty() {
-            "-"
-        } else {
-            &h.old_conv
-        }
-    ));
+    // Workspace-only: tanpa handoff transkrip / DB. Cookie langsung dipasang dan
+    // halaman dibuka ke /new supaya pindah akun instan.
+    finish_pending_switch(st, &p);
 }
 
 fn finish_pending_switch(st: &mut AppState, p: &PendingSwitch) {
     let t0 = Instant::now();
     let now = store::now_iso();
-    let hot = hot_snapshot(st);
     for a in st.accounts.iter_mut() {
         if a.id == p.target_id {
             if !p.cookies.is_empty() {
@@ -1432,16 +1150,10 @@ fn finish_pending_switch(st: &mut AppState, p: &PendingSwitch) {
         ho_ms,
         t0.elapsed().as_millis()
     ));
-    let target_has_session = p
-        .cookies
-        .get("sessionKey")
-        .map(|v| !v.is_empty())
-        .unwrap_or(false);
-    if hot_switch_eligible(&hot, target_has_session, &p.org_uuid) {
-        hot_switch_apply(st, &hot, &p.target_id, &p.email, &p.org_uuid, merged, &p.kind);
-    } else {
-        apply_cookies_fast(&st.cm, &st.view, merged, &p.org_uuid, "https://claude.ai/new");
+    if !p.org_uuid.is_empty() {
+        merged.insert("lastActiveOrg".to_string(), p.org_uuid.clone());
     }
+    apply_cookies_fast(&st.cm, &st.view, merged, &p.org_uuid, "https://claude.ai/new");
 }
 
 fn finish_capture(st: &mut AppState, mem: Option<Memory>) {
@@ -1766,7 +1478,13 @@ fn spawn_cf_refresh(st: &mut AppState) {
             .arg("--mode")
             .arg("cf")
             .arg("--timeout")
-            .arg("45");
+            .arg("45")
+            // Penting: WebKit main view konek langsung (bukan lewat proxy WARP
+            // 127.0.0.1:40000), jadi helper WAJIB lewat egress yang sama.
+            // cf_clearance terikat IP + UA; kalau helper lewat WARP sementara
+            // WebView direct, clearance selalu ditolak Cloudflare (loop).
+            .arg("--proxy")
+            .arg("none");
         if !ua.is_empty() {
             cmd.arg("--ua").arg(&ua);
         }
@@ -2322,7 +2040,6 @@ fn handle_farm_ready(
     if !st.flags.farming || email.is_empty() {
         return;
     }
-    let hot = hot_snapshot(st);
     save_cf_cookies(st, &cookies);
     if !org_uuid.is_empty() && !cookies.contains_key("lastActiveOrg") {
         cookies.insert("lastActiveOrg".to_string(), org_uuid.clone());
@@ -2456,17 +2173,10 @@ fn handle_farm_ready(
                 merged.insert(k.clone(), v.clone());
             }
         }
-        let target_has_session = merged
-            .get("sessionKey")
-            .map(|v| !v.is_empty())
-            .unwrap_or(false);
-        let target_id = st.active.account_id.clone();
-        let target_email = st.active.email.clone();
-        if hot_switch_eligible(&hot, target_has_session, &org_uuid) {
-            hot_switch_apply(st, &hot, &target_id, &target_email, &org_uuid, merged, "farm");
-        } else {
-            apply_cookies_fast(&st.cm, &st.view, merged, &org_uuid, "https://claude.ai/new");
+        if !org_uuid.is_empty() {
+            merged.insert("lastActiveOrg".to_string(), org_uuid.clone());
         }
+        apply_cookies_fast(&st.cm, &st.view, merged, &org_uuid, "https://claude.ai/new");
     }
     if st.flags.farm_batch > 0 {
         st.flags.farm_batch -= 1;
@@ -3154,17 +2864,27 @@ fn handle_event(st: &mut AppState, ev: Ev) {
                 .iter()
                 .find(|a| a.cookies.get("sessionKey").map(|v| v == &sk).unwrap_or(false))
                 .cloned();
-            // Akun utama = akun pertama di daftar yang punya sesi dan tidak mati.
-            // Ini yang dipakai langsung saat app dibuka lagi (gak perlu farm ulang).
+            // Akun utama = akun yang paling layak dipakai lagi: utamakan status
+            // `active`, lalu `last_used` terbaru. Jangan asal ambil akun pertama
+            // di daftar (bisa jadi akun `ready` lama yang sessionKey-nya sudah
+            // expired -> gate "Memuat akun utama" macet).
             let primary = st
                 .accounts
                 .iter()
-                .find(|a| {
+                .filter(|a| {
                     a.cookies
                         .get("sessionKey")
                         .map(|v| !v.is_empty())
                         .unwrap_or(false)
                         && !matches!(a.status.as_str(), "dead" | "disabled")
+                })
+                .max_by_key(|a| {
+                    let rank = match a.status.as_str() {
+                        "active" => 2u8,
+                        "ready" => 1u8,
+                        _ => 0u8,
+                    };
+                    (rank, a.last_used.clone().unwrap_or_default())
                 })
                 .cloned();
             let chosen = primary.or(by_cookie);
@@ -3823,57 +3543,6 @@ fn handle_action(st: &mut AppState, v: &Value) {
                         json!({"ok": false, "mode": "context", "error": "db belum siap"}),
                     );
                 }
-            }
-        }
-        "session_alias" => {
-            let old_account_id = v.get("old_account_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let old_email = v.get("old_email").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let old_uuid = v.get("old_uuid").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let new_uuid = v.get("new_uuid").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            if new_uuid.is_empty() {
-                log("session_alias: new_uuid kosong");
-                return;
-            }
-            // resolve akun dari email supaya tidak salah atribusi setelah hot-swap
-            let resolve_acc = |email: &str, fallback_id: &str, accounts: &Vec<Account>| -> (String, String) {
-                if !email.is_empty() {
-                    if let Some(a) = accounts.iter().find(|a| a.email == email) {
-                        return (a.id.clone(), a.email.clone());
-                    }
-                    if fallback_id.is_empty() {
-                        return (format!("email:{email}"), email.to_string());
-                    }
-                    return (fallback_id.to_string(), email.to_string());
-                }
-                (fallback_id.to_string(), String::new())
-            };
-            let (new_account_id, new_email) = resolve_acc(
-                v.get("new_email").and_then(|x| x.as_str()).unwrap_or(""),
-                v.get("new_account_id").and_then(|x| x.as_str()).unwrap_or(""),
-                &st.accounts,
-            );
-            let new_account_id = if new_account_id.is_empty() {
-                st.active.account_id.clone()
-            } else {
-                new_account_id
-            };
-            let new_email = if new_email.is_empty() {
-                st.active.email.clone()
-            } else {
-                new_email
-            };
-            let (old_account_id, old_email) = resolve_acc(&old_email, &old_account_id, &st.accounts);
-            if let Some(tx) = &st.db_tx {
-                let req_id = next_req_id();
-                let _ = tx.send(DbReq::LinkSession {
-                    req_id,
-                    old_account_id,
-                    old_email,
-                    old_uuid,
-                    new_account_id,
-                    new_email,
-                    new_uuid,
-                });
             }
         }
         _ => {}
@@ -4665,8 +4334,14 @@ fn build_ui(app: &Application) {
         }
         // Keep WebKit's native UA by default: the cf bundle is requested with the
         // same WebKit UA, so the app doesn't get a Chrome UA without Chrome APIs.
+        let custom_ua = std::env::var("CR_MAIN_UA").unwrap_or_default();
         let force_ua = std::env::var("CR_CF_UA").map(|v| v == "1").unwrap_or(false);
-        if !cf_ua.is_empty() && force_ua {
+        if !custom_ua.trim().is_empty() {
+            let u = custom_ua.trim().to_string();
+            s.set_user_agent(Some(&u));
+            native_ua = u;
+            log(&format!("main UA override: {native_ua}"));
+        } else if !cf_ua.is_empty() && force_ua {
             s.set_user_agent(Some(&cf_ua));
             native_ua = cf_ua.clone();
             log("cf_bundle: main view UA = bundle");

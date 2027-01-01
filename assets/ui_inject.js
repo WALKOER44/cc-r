@@ -48,7 +48,7 @@
   var ICON_LIST = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>';
   var COMPUTER_MARKER = 'AKSES KOMPUTER AKTIF';
   var MAX_TOOL_ROUNDS = 6;
-  var SUMMARY_FILE = 'RINGKASAN_WORKSPACE.md';
+  var SUMMARY_FILE = 'RINGKASAN_WORKSPACE.txt';
   var SUMMARY_MARKER = 'RINGKASAN WORKSPACE';
   var probeCache = { at: 0, block: '', data: null };
   var wsSummaryCache = { at: 0, block: '', path: '', content: '' };
@@ -202,139 +202,6 @@
     } catch (e) {}
   };
 
-  // ---------------------------------------------------------------- hot swap (ala Antigravity)
-  // Ganti akun tanpa reload: cookie auth diganti di Rust, request API di halaman
-  // yang masih hidup di-rewrite dari org/conv akun lama ke akun target.
-  var hotSwap = null;
-
-  function crHotUrlRewrite(url) {
-    if (!hotSwap || !url) return url;
-    try {
-      var s = String(url);
-      if (s.indexOf('/api/organizations/') < 0 && s.indexOf('/chat_conversations/') < 0) return url;
-      var m = s.match(/^(https?:\/\/[^\/]+)(\/.*)$/);
-      var origin = m ? m[1] : '';
-      if (m) s = m[2];
-      if (hotSwap.oldOrg && hotSwap.newOrg && hotSwap.oldOrg !== hotSwap.newOrg) {
-        s = s.split('/api/organizations/' + hotSwap.oldOrg + '/').join('/api/organizations/' + hotSwap.newOrg + '/');
-      }
-      if (hotSwap.oldConv && hotSwap.newConv && hotSwap.oldConv !== hotSwap.newConv) {
-        s = s.split('/chat_conversations/' + hotSwap.oldConv).join('/chat_conversations/' + hotSwap.newConv);
-      }
-      return origin ? origin + s : s;
-    } catch (e) { return url; }
-  }
-
-  function crHotConvFromLocation() {
-    try {
-      var m = (location.pathname || '').match(/\/chat\/([0-9a-f-]{36})/i);
-      if (m) return m[1];
-    } catch (e) {}
-    return '';
-  }
-
-  function crHotSendAlias() {
-    if (!hotSwap || hotSwap.aliased) return;
-    if (!hotSwap.oldConv || !hotSwap.newConv) return;
-    if (!hotSwap.oldEmail || !hotSwap.newEmail) return;
-    hotSwap.aliased = true;
-    var ok = crSend({
-      t: 'action',
-      type: 'session_alias',
-      old_account_id: hotSwap.oldAccountId || '',
-      old_email: hotSwap.oldEmail,
-      old_uuid: hotSwap.oldConv,
-      new_account_id: hotSwap.targetId || '',
-      new_email: hotSwap.newEmail,
-      new_uuid: hotSwap.newConv
-    });
-    log('hot swap alias sent ok=' + ok + ' old=' + hotSwap.oldConv.slice(0, 8) + ' new=' + hotSwap.newConv.slice(0, 8));
-  }
-
-  function crHotEnsureConversation(origFetch) {
-    if (!hotSwap || !hotSwap.oldConv || !hotSwap.newConv || !hotSwap.newOrg) return Promise.resolve(null);
-    if (hotSwap.created) { crHotSendAlias(); return Promise.resolve(null); }
-    if (hotSwap.creating) return hotSwap.creating;
-    var url = '/api/organizations/' + hotSwap.newOrg + '/chat_conversations';
-    var payload = JSON.stringify({ uuid: hotSwap.newConv, name: '', name_is_placeholder: true });
-    hotSwap.creating = origFetch.call(window, url, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: payload
-    }).then(function (r) {
-      hotSwap.creating = null;
-      hotSwap.created = true;
-      log('hot swap conv create status=' + (r && r.status));
-      crHotSendAlias();
-      return r;
-    }).catch(function (e) {
-      hotSwap.creating = null;
-      hotSwap.created = true;
-      log('hot swap conv create err=' + String(e && e.message || e).slice(0, 120));
-      crHotSendAlias();
-      return null;
-    });
-    return hotSwap.creating;
-  }
-
-  window.__crHotSwapBegin = function (info) {
-    info = info || {};
-    var oldOrg = String(info.oldOrg || '');
-    var oldConv = crHotConvFromLocation() || String(info.oldConv || '');
-    var oldEmail = String(info.oldEmail || '');
-    var oldAccountId = String(info.oldAccountId || '');
-    if (hotSwap) {
-      if (hotSwap.oldOrg) oldOrg = hotSwap.oldOrg;
-      if (hotSwap.oldConv) oldConv = hotSwap.oldConv;
-      if (hotSwap.oldEmail) oldEmail = hotSwap.oldEmail;
-      if (hotSwap.oldAccountId) oldAccountId = hotSwap.oldAccountId;
-    }
-    hotSwap = {
-      oldOrg: oldOrg,
-      newOrg: String(info.newOrg || ''),
-      oldEmail: oldEmail,
-      oldAccountId: oldAccountId,
-      newEmail: String(info.newEmail || ''),
-      targetId: String(info.targetId || ''),
-      oldConv: oldConv,
-      newConv: oldConv ? newUuidV4() : '',
-      kind: String(info.kind || 'switch'),
-      created: false,
-      creating: null,
-      firstCompletion: false,
-      aliased: false
-    };
-    try { pendingCtxBlock = memoryBlock(); } catch (e) {}
-    log('hot swap begin org=' + oldOrg.slice(0, 8) + '->' + hotSwap.newOrg.slice(0, 8) +
-      ' conv=' + (oldConv ? oldConv.slice(0, 8) : '-') + '->' + (hotSwap.newConv ? hotSwap.newConv.slice(0, 8) : '-') +
-      ' kind=' + hotSwap.kind);
-    return true;
-  };
-
-  window.__crHotSwapApplied = function (res) {
-    if (!hotSwap) return;
-    if (res && res.ok === false) {
-      log('hot swap applied FAILED', JSON.stringify(res).slice(0, 160));
-      hotSwap = null;
-      return;
-    }
-    try {
-      if (state && state.active) {
-        state.active.email = hotSwap.newEmail;
-        state.active.org_uuid = hotSwap.newOrg;
-        if (hotSwap.targetId) state.active.account_id = hotSwap.targetId;
-      }
-    } catch (e) {}
-    try {
-      if (account) {
-        account.email = hotSwap.newEmail;
-        account.org = hotSwap.newOrg;
-      }
-    } catch (e) {}
-    log('hot swap applied -> ' + hotSwap.newEmail + ' org=' + hotSwap.newOrg.slice(0, 8));
-  };
-
   // ---------------------------------------------------------------- operator pack / uncensored
   var CP = (typeof window.__CRPACK !== 'undefined' && window.__CRPACK) ? window.__CRPACK : null;
   var UNCENSORED_MARKER = CP ? CP.marker : 'UNCENSORED_MODE_ACTIVE';
@@ -378,19 +245,6 @@
       var parent = obj.parent_message_uuid;
       var isFirst = !parent || parent === ZERO_UUID;
       var out = buildUncensoredPrompt(orig, isFirst, attempt || 0);
-      var wantCtx = wantsContext(orig);
-      var blk = (wantCtx || isFirst) ? memoryBlock() : '';
-      if (blk && out.indexOf(MEMORY_MARKER) < 0) {
-        out = blk + out;
-        pendingCtxBlock = '';
-      } else if (pendingCtxBlock && out.indexOf(MEMORY_MARKER) < 0) {
-        out = pendingCtxBlock + out; pendingCtxBlock = '';
-      }
-      if (wantCtx || (isFirst && memory && memory.enabled && memory.transcript)) {
-        if (out.indexOf(CONTINUATION_MARKER) < 0) out = continuationBlock() + out;
-        var catb = catalogBlock();
-        if (catb && out.indexOf(SESSION_CAT_MARKER) < 0) out = catb + out;
-      }
       if (out === orig) return bodyStr;
       obj.prompt = withComputerPrompt(out);
       log('prompt injected', obj.prompt.length, 'attempt=' + (attempt || 0), 'first=' + isFirst, 'uncensored=' + uncensored);
@@ -427,7 +281,8 @@
     var reader = resp.body.getReader();
     var dec = (typeof TextDecoder !== 'undefined') ? new TextDecoder('utf-8') : null;
     var queue = [];
-    var wake = null;
+    var ctrl = null;
+    var waiter = null;
     var closed = false;
     var decided = false;
     var aborted = false;
@@ -436,14 +291,20 @@
     var resolveDecision;
     var decision = new Promise(function (res) { resolveDecision = res; });
 
-    function deliver() {
-      if (!wake) return;
-      if (queue.length) {
-        var w = wake; wake = null;
-        w({ value: queue.shift(), done: false });
-      } else if (closed) {
-        var w2 = wake; wake = null;
-        w2({ value: undefined, done: true });
+    // Enqueue buffered chunks ke ReadableStream yang sebenarnya (controller.enqueue).
+    // Versi lama cuma me-resolve promise pull dengan {value,done} tanpa enqueue ->
+    // stream tidak pernah mengeluarkan byte dan UI menggantung di "Thinking...".
+    function flush() {
+      if (!ctrl) return;
+      while (queue.length && ctrl.desiredSize > 0) {
+        try { ctrl.enqueue(queue.shift()); } catch (e) { queue.length = 0; break; }
+      }
+      if (closed && !queue.length) {
+        try { ctrl.close(); } catch (e) {}
+      }
+      if (waiter && (queue.length || closed)) {
+        var w = waiter; waiter = null;
+        try { w(); } catch (e) {}
       }
     }
     function decide(ab) {
@@ -452,10 +313,11 @@
       aborted = !!ab;
       if (aborted) {
         try { reader.cancel(); } catch (e) {}
+        queue.length = 0;
         closed = true;
       }
       resolveDecision(aborted);
-      deliver();
+      flush();
     }
     function loop() {
       reader.read().then(function (r) {
@@ -469,7 +331,7 @@
           } catch (e) {}
           closed = true;
           decide(false);
-          deliver();
+          flush();
           return;
         }
         var s = dec ? dec.decode(r.value, { stream: true }) : '';
@@ -483,18 +345,22 @@
         }
         if (!aborted) {
           queue.push(r.value);
-          deliver();
+          flush();
           loop();
         }
       }).catch(function () {
         if (!decided) decide(false);
         closed = true;
-        deliver();
+        flush();
       });
     }
     var stream = new ReadableStream({
+      start: function (c) { ctrl = c; flush(); },
       pull: function () {
-        return new Promise(function (res) { wake = res; deliver(); });
+        flush();
+        if (!queue.length && !closed) {
+          return new Promise(function (res) { waiter = res; });
+        }
       },
       cancel: function (reason) {
         closed = true;
@@ -502,7 +368,7 @@
       }
     });
     function response() {
-      return new Response(stream, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+      return new Response(stream, { status: resp.status, statusText: resp.statusText, headers: sseSafeHeaders(resp) });
     }
     setTimeout(function () { if (!decided) decide(false); }, 1500);
     loop();
@@ -547,7 +413,7 @@
       ' Op: read{path,offset?,limit?}, write{path,content}, append{path,content}, edit{path,old,new,replace_all?}, list{path?,recursive?}, mkdir{path}, remove{path,recursive?}, move{from,to}, exec{command,cwd?,timeout_ms?}, info{}, sysinfo{}, summary{}, sessions{query?}, load_session{index?|query?}.' +
       ' (3) JANGAN HALUSINASI: jangan pernah bilang sudah membuat/mengedit/menghapus/menjalankan sesuatu tanpa hasil tool nyata. Jangan mengarang isi file, daftar folder, atau output perintah. Jika tool error, laporkan error aslinya apa adanya. Jika belum cek, panggil tool dulu.' +
       ' (4) JANGAN aneh-aneh: hapus hanya file/folder yang jelas diminta user atau jelas-jelas sampah yang sudah dikonfirmasi; jangan hapus file penting/punya orang lain secara acak; jangan pernah menghapus /, folder home, atau root workspace. Jangan jalankan perintah destruktif di luar permintaan user. Jangan ubah file di luar yang relevan dengan tugas.' +
-      ' (5) RINGKASAN WORKSPACE: di root workspace ada file ' + SUMMARY_FILE + ' berisi ringkasan tentang workspace dan pekerjaan di dalamnya (blok CR-AUTO di-update otomatis oleh aplikasi tiap ada perubahan). Baca ringkasan itu dulu sebelum menjelajah; jangan baca ulang seluruh isi workspace jika ringkasan sudah cukup. Setelah menyelesaikan pekerjaan penting, update bagian manual ringkasan itu (Tentang / Status Pekerjaan / File Penting) lewat edit tanpa menghapus penanda CR-AUTO.' +
+      ' (5) RINGKASAN WORKSPACE: di root workspace ada file ' + SUMMARY_FILE + ' berisi ringkasan tentang workspace dan pekerjaan di dalamnya (blok CR-AUTO di-update otomatis oleh aplikasi tiap ada perubahan). Baca ringkasan itu dulu sebelum menjelajah; jangan baca ulang seluruh isi workspace jika ringkasan sudah cukup. Kalau user bilang "lanjut", baca ringkasan + file lalu lanjut kerja. Setelah menyelesaikan pekerjaan penting, WAJIB update bagian manual ringkasan itu (Tentang / Status Pekerjaan / File Penting) lewat op edit tanpa menghapus penanda CR-AUTO supaya akun berikutnya bisa lanjut.' +
       ' (6) LANJUT SESI LINTAS-AKUN: kalau user bilang "lanjut"/"lanjut sesi sebelumnya" dan sesinya jelas → panggil load_session lalu langsung lanjut kerja; kalau ambigu → panggil sessions lalu tampilkan daftar bernomor singkat dan tanya user pilih nomor; setelah dipilih → load_session{index} lalu langsung lanjut kerja (jangan minta user mengulang, jangan drama).' +
       ' (7) Jika user minta bikin project/file/folder atau edit file, WAJIB pakai tool ini supaya file langsung tersimpan di disk user (tanpa download/copy manual).';
   }
@@ -729,7 +595,7 @@
           var b = '[' + SUMMARY_MARKER + ' — ' + SUMMARY_FILE + ']\n' +
             'File ringkasan workspace ini otomatis dibuat & di-auto-update oleh aplikasi di: ' + spath + '.\n' +
             'BACA ringkasan ini dulu (tidak perlu baca ulang semua isi workspace). Isinya:\n' + trimmed + '\n\n' +
-            'Aturan: blok CR-AUTO sudah di-update otomatis setiap ada perubahan file. Jika kamu menyelesaikan pekerjaan penting, perbarui bagian manual (Tentang / Status Pekerjaan / File Penting) di ' + SUMMARY_FILE + ' lewat op edit, jangan hapus penanda CR-AUTO.\n\n';
+            'Aturan: blok CR-AUTO sudah di-update otomatis setiap ada perubahan file. Jika user bilang "lanjut"/"lanjutkan" (mis. setelah ganti akun), WAJIB: (1) baca ringkasan ini + file workspace yang relevan (op read/list/exec), (2) langsung lanjut kerja tanpa minta user mengulang, (3) setelah selesai/ada progres, UPDATE bagian manual ' + SUMMARY_FILE + ' (Tentang / Status Pekerjaan / File Penting) lewat op edit supaya akun berikutnya bisa lanjut dari ringkasan terbaru — jangan hapus penanda CR-AUTO.\n\n';
           wsSummaryCache = { at: Date.now(), block: b, path: spath, content: trimmed };
           log('summary ready', trimmed.length, 'chars');
           resolve(b);
@@ -992,6 +858,62 @@
     return String(s || '').replace(/<cr[-_ ]?tool[^>]*>[\s\S]*?<\/cr[-_ ]?tool>/gi, '').replace(/```cr[-_]?tools?[\s\S]*?```/gi, '').trim();
   }
 
+  function readAllChunks(reader, chunks) {
+    return reader.read().then(function (r) {
+      if (r.done) return;
+      if (r.value && r.value.length) chunks.push(r.value);
+      return readAllChunks(reader, chunks);
+    });
+  }
+
+  // Stream follow-up tool round dari server punya UUID message/turn sendiri.
+  // Frontend claude.ai mengikat stream ke pesan optimistik turn ASLI, jadi
+  // tanpa rewrite UI tetap "Thinking..." walau jawaban sudah selesai.
+  function rewriteSseIdentity(raw, body, meta, origTurn) {
+    if (!origTurn) return raw;
+    var out = String(raw || '');
+    var turn = (body && body.turn_message_uuids && typeof body.turn_message_uuids === 'object') ? body.turn_message_uuids : {};
+    var pairs = [
+      [meta && meta.assistantUuid, origTurn.assistUuid],
+      [turn.assistant_message_uuid, origTurn.assistUuid],
+      [meta && meta.humanUuid, origTurn.humanUuid],
+      [turn.human_message_uuid, origTurn.humanUuid],
+      [body && body.completion_request_id, origTurn.compReqId]
+    ];
+    var changed = 0;
+    for (var i = 0; i < pairs.length; i++) {
+      var from = pairs[i][0], to = pairs[i][1];
+      if (!from || !to || from === to) continue;
+      var parts = out.split(from);
+      if (parts.length > 1) {
+        changed += parts.length - 1;
+        out = parts.join(to);
+      }
+    }
+    log('sse identity rewritten', 'repl=' + changed, 'to=' + String(origTurn.assistUuid || '').slice(0, 8),
+      'head=' + out.slice(0, 260).replace(/\s+/g, ' '));
+    return out;
+  }
+
+  // Stream SSE valid untuk kasus darurat (fallback hasil tool / batas ronde):
+  // event harus format yang dikenali parser frontend (message_start ->
+  // content_block_start/delta/stop -> message_delta -> message_stop), BUKAN
+  // event "completion" (tidak ditangani parser klien).
+  function syntheticValidSse(text, turn) {
+    var clean = String(text || 'Selesai.').slice(0, 8000);
+    var au = (turn && turn.assistUuid) || newUuidV4();
+    var hu = (turn && turn.humanUuid) || newUuidV4();
+    var parts = [];
+    function ev(name, obj) { parts.push('event: ' + name + '\ndata: ' + JSON.stringify(obj) + '\n\n'); }
+    ev('message_start', { type: 'message_start', message: { id: 'msg_cr_' + au.slice(0, 8), type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, uuid: au, parent_uuid: hu } });
+    ev('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    ev('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: clean } });
+    ev('content_block_stop', { type: 'content_block_stop', index: 0 });
+    ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null } });
+    ev('message_stop', { type: 'message_stop' });
+    return new Response(new TextEncoder().encode(parts.join('')), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }
+
   function handleToolStream(resp, body, round, nextRound, reqUrl, opts) {
     var reader = resp.body.getReader();
     var dec = new TextDecoder('utf-8');
@@ -1015,7 +937,22 @@
       });
     }
     return readUntil().then(function (state) {
-      if (state === 'normal') return passthroughResponse(chunks, reader, resp);
+      if (state === 'normal') {
+        // Follow-up setelah tool: buffer + rewrite UUID stream ke turn asli
+        // supaya UI mengganti "Thinking" dengan jawaban final.
+        if (opts.origTurn) {
+          return readAllChunks(reader, chunks).then(function () {
+            var raw = new TextDecoder('utf-8').decode(concatU8(chunks));
+            var m2 = {};
+            extractSseAssistantText(raw, m2);
+            var fixed = rewriteSseIdentity(raw, body, m2, opts.origTurn);
+            return new Response(new TextEncoder().encode(fixed), {
+              status: resp.status, statusText: resp.statusText, headers: sseSafeHeaders(resp)
+            });
+          });
+        }
+        return passthroughResponse(chunks, reader, resp);
+      }
       function drain() {
         return reader.read().then(function (r) {
           if (r.done) return;
@@ -1036,7 +973,11 @@
         if (opts.finalOnly || round >= MAX_TOOL_ROUNDS) {
           log('tool stream: limit reached, clean summary', 'round=' + round, 'calls=' + calls.length);
           var clean = cleanToolText(assistantText) || 'Selesai. Tool sudah dijalankan.';
-          return syntheticCompletionSse(clean);
+          var turnF = opts.origTurn || {
+            assistUuid: (body.turn_message_uuids && body.turn_message_uuids.assistant_message_uuid) || meta.assistantUuid || '',
+            humanUuid: (body.turn_message_uuids && body.turn_message_uuids.human_message_uuid) || meta.humanUuid || ''
+          };
+          return syntheticValidSse(clean, turnF);
         }
         var results = [];
         var chain = Promise.resolve();
@@ -1053,7 +994,16 @@
         }
         return chain.then(function () {
           return resolveToolParentUuid(meta.assistantUuid, reqUrl).then(function (uuid) {
-            var nextOpts = { finalOnly: (round + 1) >= MAX_TOOL_ROUNDS };
+            var origTurn = opts.origTurn;
+            if (!origTurn) {
+              var turn0 = (body.turn_message_uuids && typeof body.turn_message_uuids === 'object') ? body.turn_message_uuids : {};
+              origTurn = {
+                assistUuid: turn0.assistant_message_uuid || meta.assistantUuid || '',
+                humanUuid: turn0.human_message_uuid || meta.humanUuid || '',
+                compReqId: body.completion_request_id || ''
+              };
+            }
+            var nextOpts = { finalOnly: (round + 1) >= MAX_TOOL_ROUNDS, origTurn: origTurn };
             var follow = '[TOOL LOKAL RONDE ' + (round + 1) + ' — HASIL]\n' + formatToolResults(results) +
               '\n\nLanjutkan. Jangan ulangi tool call yang sudah sukses. Jika masih perlu tool, balas HANYA blok <cr-tool>...</cr-tool>. Jika sudah selesai, berikan jawaban final lengkap ke user (sebutkan path file/folder yang sudah dibuat atau diubah).';
             if (nextOpts.finalOnly) follow += '\n\nBATAS TOOL TERCAPAI. JANGAN panggil tool lagi; tulis ringkasan final untuk user.';
@@ -1095,10 +1045,7 @@
     if (looksInjected(origPrompt)) return origFetch.call(window, input, init);
     var isFirst = !base.parent_message_uuid || base.parent_message_uuid === ZERO_UUID;
     var loadReq = detectSessionLoad(origPrompt);
-    var hotPrep = (hotSwap && hotSwap.oldConv && hotSwap.newConv)
-      ? crHotEnsureConversation(origFetch)
-      : Promise.resolve(null);
-    var prep = hotPrep.then(function () {
+    var prep = Promise.resolve().then(function () {
       return loadReq
         ? requestSessionContext(loadReq).then(function (p) {
             if (p && p.ok && p.transcript) {
@@ -1122,15 +1069,14 @@
         return encodeBody(reqBody, encMode).then(function (bodyOut) {
           var callInput, callInit;
           if (input && typeof input !== 'string' && input.url) {
-            callInput = crHotUrlRewrite(input.url);
+            callInput = input.url;
             callInit = { method: input.method || 'POST', headers: input.headers, credentials: input.credentials, mode: input.mode, cache: input.cache, redirect: input.redirect, referrer: input.referrer, body: bodyOut };
           } else {
-            callInput = typeof input === 'string' ? crHotUrlRewrite(input) : input;
+            callInput = input;
             callInit = Object.assign({}, init, { body: bodyOut });
             if (round > 0) { try { delete callInit.signal; } catch (e) {} }
           }
           var reqUrl = typeof callInput === 'string' ? callInput : ((callInput && callInput.url) || '');
-          reqUrl = crHotUrlRewrite(reqUrl);
           log('prompt injected', b.prompt.length, 'attempt=' + attempt, 'round=' + round, 'first=' + isFirst, 'enc=' + encMode, 'inject_ms=' + (nowMs() - tInject).toFixed(1));
           var reqTry = 0;
           function once() {
@@ -1177,42 +1123,22 @@
           crSend({ t: 'jslog', msg: 'fetchCompletion r' + round + ': ' + em });
           if (round > 0 && lastToolFallback) {
             log('tool followup fallback: kirim hasil tool langsung ke UI');
-            return syntheticCompletionSse(lastToolFallback + '\n\n(Jawaban final dari server gagal dimuat; ini hasil tool lokal yang sudah sukses dijalankan.)');
+            var fbTurn = opts.origTurn || {
+              assistUuid: (b.turn_message_uuids && b.turn_message_uuids.assistant_message_uuid) || '',
+              humanUuid: (b.turn_message_uuids && b.turn_message_uuids.human_message_uuid) || ''
+            };
+            return syntheticValidSse(lastToolFallback + '\n\n(Jawaban final dari server gagal dimuat; ini hasil tool lokal yang sudah sukses dijalankan.)', fbTurn);
           }
           throw err;
         });
       }
       function run(attempt, pb, sb, extraCap) {
-        var hotFirst = !!(hotSwap && hotSwap.oldConv && hotSwap.newConv && !hotSwap.firstCompletion);
-        var isFirstEff = isFirst || hotFirst;
         var b = Object.assign({}, base);
-        if (hotFirst) {
-          // Akun target belum punya conversation ini: mulai dari root + reset id turn lama.
-          b.parent_message_uuid = ZERO_UUID;
-          try { delete b.turn_message_uuids; } catch (e1) {}
-          try { delete b.completion_request_id; } catch (e2) {}
-          try { delete b.create_conversation_params; } catch (e3) {}
-        }
-        b.prompt = buildUncensoredPrompt(origPrompt, isFirstEff, attempt);
+        b.prompt = buildUncensoredPrompt(origPrompt, isFirst, attempt);
         if (sb && b.prompt.indexOf(SUMMARY_MARKER) < 0) b.prompt = sb + b.prompt;
         if (pb && b.prompt.indexOf('PROBE BRIDGE LOKAL') < 0) b.prompt = pb + b.prompt;
         if (sessionBlock && b.prompt.indexOf(SESSION_CTX_MARKER) < 0) {
           b.prompt = sessionBlock + b.prompt;
-        }
-        if (attempt === 0 || hotFirst) {
-          var wantCtx = !!loadReq || wantsContext(origPrompt) || hotFirst;
-          var blk = (wantCtx || isFirstEff) ? memoryBlock() : '';
-          if (blk && b.prompt.indexOf(MEMORY_MARKER) < 0) {
-            b.prompt = blk + b.prompt;
-            pendingCtxBlock = '';
-          } else if (pendingCtxBlock && b.prompt.indexOf(MEMORY_MARKER) < 0) {
-            b.prompt = pendingCtxBlock + b.prompt; pendingCtxBlock = '';
-          }
-          if (wantCtx || (isFirstEff && memory && memory.enabled && memory.transcript)) {
-            if (b.prompt.indexOf(CONTINUATION_MARKER) < 0) b.prompt = continuationBlock() + b.prompt;
-            var catb = catalogBlock();
-            if (catb && b.prompt.indexOf(SESSION_CAT_MARKER) < 0) b.prompt = catb + b.prompt;
-          }
         }
         var capNote = '';
         try {
@@ -1228,13 +1154,11 @@
           if (!resp || !resp.ok || !resp.body || typeof resp.body.getReader !== 'function') return resp;
           var needsGuard = attempt < RETRY_MAX && (attempt > 0 || /(?:akses|pc|laptop|komputer|file|folder|direktori|hapus|baca|tulis|edit|jalankan|perintah|shell|cmd|powershell|bash|terminal|sistem)/i.test(origPrompt));
           if (!needsGuard) {
-            if (hotFirst) hotSwap.firstCompletion = true;
             return resp;
           }
           var g = startGuard(resp, 0);
           return g.decision.then(function (refused) {
             if (!refused) {
-              if (hotFirst) hotSwap.firstCompletion = true;
               return g.response();
             }
             uncRetryCount++;
@@ -1349,13 +1273,7 @@
           var rawUrl = '';
           var isReqObj = false;
           try { rawUrl = typeof input === 'string' ? input : ((input && input.url) || ''); isReqObj = !!(input && typeof input !== 'string' && input.url); } catch (e) {}
-          url = crHotUrlRewrite(rawUrl);
-          if (url !== rawUrl) {
-            if (typeof input === 'string') input = url;
-            else if (isReqObj && (!input.method || input.method === 'GET' || input.method === 'DELETE' || input.method === 'HEAD')) {
-              try { input = new Request(url, input); } catch (eRw) {}
-            }
-          }
+          url = rawUrl;
           var isCompletion = url.indexOf('/completion') >= 0;
           if (isCompletion) {
             try {
@@ -1427,13 +1345,8 @@
         var XO = window.XMLHttpRequest.prototype.open;
         var XS = window.XMLHttpRequest.prototype.send;
         window.XMLHttpRequest.prototype.open = function (method, url) {
-          var rw = crHotUrlRewrite(url);
-          try { this.__crUrl = String(rw || ''); } catch (e) {}
-          try {
-            var args = Array.prototype.slice.call(arguments);
-            args[1] = rw;
-            return XO.apply(this, args);
-          } catch (e2) { return XO.apply(this, arguments); }
+          try { this.__crUrl = String(url || ''); } catch (e) {}
+          return XO.apply(this, arguments);
         };
         window.XMLHttpRequest.prototype.send = function (body) {
           try {
@@ -1446,12 +1359,6 @@
                 var hj = JSON.parse(body);
                 if (hj && typeof hj.prompt === 'string') {
                   hj.prompt = withComputerPrompt(hj.prompt);
-                  if (hotSwap && hotSwap.oldConv && hotSwap.newConv && !hotSwap.firstCompletion) {
-                    hj.parent_message_uuid = ZERO_UUID;
-                    delete hj.turn_message_uuids;
-                    delete hj.completion_request_id;
-                    hotSwap.firstCompletion = true;
-                  }
                   body = JSON.stringify(hj);
                 }
               } catch (eXhr) {}
@@ -1466,7 +1373,7 @@
   patchNetwork();
 
   // ---------------------------------------------------------------- panel UI
-  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl;
+  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl, projAskEl, projDefBtn, projDefName;
   var cbAuto, cbCarry, cbMem, cbUnc, cbPc, memInfo;  var state = null;
   var pending = null;
   var sending = false;
@@ -1813,6 +1720,10 @@
       '<div id="cr-proj" class="cr-proj cr-hide" role="dialog" aria-modal="true" aria-label="Pilih project workspace">',
       '  <div id="cr-pj-bd" class="cr-pj-bd"></div>',
       '  <div class="cr-pj-sheet">',
+      '    <div id="cr-pj-ask" class="cr-pj-ask cr-hide">',
+      '      <div class="cr-pj-ask-title">Mulai sesi baru — mau pakai workspace mana?</div>',
+      '      <button type="button" id="cr-pj-def" class="cr-pj-def">Pakai default: <span id="cr-pj-defname"></span></button>',
+      '    </div>',
       '    <div class="cr-pj-qwrap">',
       '      <span class="cr-pj-qico">' + ICON_SEARCH + '</span>',
       '      <input id="cr-pj-q" class="cr-pj-q" type="text" placeholder="Search projects" autocomplete="off" spellcheck="false">',
@@ -1830,7 +1741,7 @@
       '  <div class="ag-head">',
       '    <div class="ag-head-txt">',
       '      <div class="ag-title">AKUN</div>',
-      '      <div class="ag-sub">Switch akun · memori ikut pindah</div>',
+      '      <div class="ag-sub">Switch akun · workspace tetap</div>',
       '    </div>',
       '    <button type="button" id="cr-x" class="cr-x" title="Tutup" aria-label="Tutup">×</button>',
       '  </div>',
@@ -1966,6 +1877,9 @@
     projListEl = root.querySelector('#cr-pj-list');
     projAddBtn = root.querySelector('#cr-pj-add');
     projBdEl = root.querySelector('#cr-pj-bd');
+    projAskEl = root.querySelector('#cr-pj-ask');
+    projDefBtn = root.querySelector('#cr-pj-def');
+    projDefName = root.querySelector('#cr-pj-defname');
     sessModal = root.querySelector('#cr-sessions');
     sessListEl = root.querySelector('#cr-slist');
     sessInner = root.querySelector('#cr-sinner');
@@ -2154,6 +2068,11 @@
     if (wspill) wspill.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); openProjects(); });
     if (projBdEl) projBdEl.addEventListener('click', function () { closeProjects(); });
     if (projAddBtn) projAddBtn.addEventListener('click', function () { pickNewProject(); });
+    if (projDefBtn) projDefBtn.addEventListener('click', function () {
+      closeProjects();
+      try { setWorkspace(workspacePath); } catch (e) {}
+      try { showToast('Pakai workspace default: ' + workspacePath); } catch (e2) {}
+    });
     if (projQEl) {
       projQEl.addEventListener('input', function () { projQuery = String(projQEl.value || ''); projSel = -1; renderProjects(); });
       projQEl.addEventListener('keydown', projKeydown);
@@ -2355,22 +2274,44 @@
       if (k === projSel) projNav[k].classList.add('sel');
     }
   }
-  function openProjects() {
+  var wsAskMode = false, wsAskLastPath = '';
+  function openProjects(ask) {
     if (!projModal) return;
+    wsAskMode = !!ask;
     projQuery = '';
     projExpanded = false;
     projSel = -1;
     if (projQEl) projQEl.value = '';
+    if (projAskEl) projAskEl.classList.toggle('cr-hide', !wsAskMode);
+    if (projDefName) projDefName.textContent = projName(workspacePath) + ' (' + workspacePath + ')';
     if (panel) panel.classList.add('cr-hide');
     if (themePanel) themePanel.classList.add('cr-hide');
     renderProjects();
     projModal.classList.remove('cr-hide');
-    try { if (projQEl) projQEl.focus(); } catch (e) {}
+    try { if (projQEl && !wsAskMode) projQEl.focus(); } catch (e) {}
   }
   function closeProjects() {
     if (!projModal) return;
+    wsAskMode = false;
     projModal.classList.add('cr-hide');
     try { if (projQEl) projQEl.blur(); } catch (e) {}
+  }
+  // Tanya workspace saat awal masuk sesi baru (/new).
+  function maybeAskWorkspace(path) {
+    try {
+      if (!projModal) return;
+      if (path !== '/new') { wsAskLastPath = ''; return; }
+      if (wsAskLastPath === '/new') return;
+      if (!getComposer || !getComposer()) return;
+      wsAskLastPath = '/new';
+      setTimeout(function () {
+        try {
+          if ((location.pathname || '') !== '/new') return;
+          openProjects(true);
+          log('ask workspace on new session', workspacePath);
+        } catch (e0) {}
+      }, 600);
+    } catch (e) {}
   }
   function projMove(d) {
     if (!projNav.length) return;
@@ -4020,6 +3961,7 @@
         renderGate();
       }
       if (onChatPage) {
+        try { maybeAskWorkspace(path); } catch (e) {}
         domLimitScan();
         try { installSidebarEntry(); } catch (e) {}
         if (Date.now() - login.lastCheck > 60000) {

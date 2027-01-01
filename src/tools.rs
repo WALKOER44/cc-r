@@ -610,7 +610,7 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-pub const SUMMARY_FILE: &str = "RINGKASAN_WORKSPACE.md";
+pub const SUMMARY_FILE: &str = "RINGKASAN_WORKSPACE.txt";
 const SUMMARY_AUTO_START: &str = "<!-- CR-AUTO:START -->";
 const SUMMARY_AUTO_END: &str = "<!-- CR-AUTO:END -->";
 
@@ -751,6 +751,11 @@ pub fn ensure_workspace_summary_file(ws: &Path) -> (String, bool) {
         return (String::new(), false);
     }
     let path = ws.join(SUMMARY_FILE);
+    // Migrasi dari nama lama .md -> .txt tanpa menghilangkan isi.
+    let legacy = ws.join("RINGKASAN_WORKSPACE.md");
+    if !path.exists() && legacy.is_file() {
+        let _ = fs::rename(&legacy, &path);
+    }
     let existing = fs::read_to_string(&path).ok();
     let semantic = match &existing {
         Some(txt) => {
