@@ -1721,8 +1721,9 @@
       '  <div id="cr-pj-bd" class="cr-pj-bd"></div>',
       '  <div class="cr-pj-sheet">',
       '    <div id="cr-pj-ask" class="cr-pj-ask cr-hide">',
-      '      <div class="cr-pj-ask-title">Mulai sesi baru — mau pakai workspace mana?</div>',
-      '      <button type="button" id="cr-pj-def" class="cr-pj-def">Pakai default: <span id="cr-pj-defname"></span></button>',
+      '      <div class="cr-pj-ask-title">Mau pakai workspace mana?</div>',
+      '      <div class="cr-pj-ask-sub">Sesi baru / setelah ganti akun — pilih workspace di bawah, atau pakai default untuk tanya jawab biasa.</div>',
+      '      <button type="button" id="cr-pj-def" class="cr-pj-def">Pakai default (tanya jawab biasa): <span id="cr-pj-defname"></span></button>',
       '    </div>',
       '    <div class="cr-pj-qwrap">',
       '      <span class="cr-pj-qico">' + ICON_SEARCH + '</span>',
@@ -2296,23 +2297,33 @@
     projModal.classList.add('cr-hide');
     try { if (projQEl) projQEl.blur(); } catch (e) {}
   }
-  // Tanya workspace saat awal masuk sesi baru (/new).
+  // Tanya workspace saat awal masuk sesi baru (/new) atau setelah ganti akun
+  // (switch/farm selalu membuka /new).
   function maybeAskWorkspace(path) {
     try {
       if (!projModal) return;
-      if (path !== '/new') { wsAskLastPath = ''; return; }
+      path = String(path || '');
+      if (path.indexOf('/new') !== 0) { wsAskLastPath = ''; return; }
       if (wsAskLastPath === '/new') return;
+      try { if (isChallengeVisible && isChallengeVisible()) return; } catch (eC) {}
       if (!getComposer || !getComposer()) return;
       wsAskLastPath = '/new';
       setTimeout(function () {
         try {
-          if ((location.pathname || '') !== '/new') return;
+          if ((location.pathname || '').indexOf('/new') !== 0) return;
           openProjects(true);
           log('ask workspace on new session', workspacePath);
         } catch (e0) {}
-      }, 600);
+      }, 500);
     } catch (e) {}
   }
+  window.__crAskWorkspace = function () {
+    try {
+      wsAskLastPath = '/new';
+      openProjects(true);
+      log('ask workspace (forced)', workspacePath);
+    } catch (e) {}
+  };
   function projMove(d) {
     if (!projNav.length) return;
     projSel = (projSel + d + projNav.length) % projNav.length;
@@ -4168,6 +4179,9 @@
   bindRecorder();
   try { initThemes(); } catch (e) { log('initThemes err', String(e && e.message || e).slice(0, 100)); }
   setTimeout(function () { checkAccount(); }, 1500);
+  // Watcher cepat: pop up workspace langsung muncul begitu masuk /new
+  // (klik New chat di SPA atau habis ganti akun) tanpa nunggu autoStep.
+  setInterval(function () { try { maybeAskWorkspace(location.pathname || ''); } catch (e) {} }, 700);
   setInterval(function () {
     try { if (panel && !panel.classList.contains('cr-hide')) renderList(true); } catch (e) {}
   }, 30000);

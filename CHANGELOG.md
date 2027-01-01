@@ -21,9 +21,11 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
   (auto-migrasi rename dari `RINGKASAN_WORKSPACE.md` saat summary dibuat).
   Ringkasan + blok `CR-AUTO` disuntik ke prompt; perintah "lanjut" diarahkan
   membaca ringkasan + file workspace.
-- **Selector workspace awal sesi:** saat masuk `/new`, modal menanyakan workspace
-  mana yang dipakai — tombol **Pakai default** (`workspacePath` aktif) atau
-  pilih workspace lain / tambah folder; bisa ditutup dengan `ESC`.
+- **Pop up pilih workspace:** otomatis muncul saat buat sesi baru (`/new`) dan
+  setelah ganti akun (switch/rotate/farm → `/new`) berkat watcher cepat 700ms;
+  judul *"Mau pakai workspace mana?"* — tombol **Pakai default (tanya jawab
+  biasa)** (`workspacePath` aktif) atau pilih workspace lain / tambah folder;
+  bisa ditutup dengan `ESC`. Dipicu juga lewat `window.__crAskWorkspace()`.
 - **Prompt "lanjut" diperkuat:** setelah ganti akun dan user bilang "lanjut",
   AI wajib membaca `RINGKASAN_WORKSPACE.txt` + file workspace, melanjutkan kerja,
   lalu meng-update bagian manual ringkasan (Tentang / Status Pekerjaan / File

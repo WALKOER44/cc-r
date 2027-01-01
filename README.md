@@ -40,10 +40,11 @@ folder** milik operator:
 - Workspace aktif disimpan di `localStorage` (`cr_workspace`), daftar workspace
   di `cr_projects`; bisa dipilih lewat modal **Workspace** (`Ctrl+O`) atau
   tombol **Pilih workspace**.
-- **Selector awal sesi baru:** saat pertama kali masuk `/new`, modal muncul
-  menanyakan *"Mulai sesi baru — mau pakai workspace mana?"* dengan tombol
-  **Pakai default** atau pilih workspace lain / tambah folder. Bisa ditutup
-  dengan `ESC` tanpa memblokir chat.
+- **Pop up pilih workspace:** otomatis muncul saat buat sesi baru (klik
+  **New chat** / masuk `/new`) dan setelah ganti akun (switch/rotate/farm
+  selalu mendarat di `/new`). Isinya *"Mau pakai workspace mana?"* dengan
+  tombol **Pakai default (tanya jawab biasa)** atau pilih workspace lain /
+  tambah folder. Bisa ditutup dengan `ESC` tanpa memblokir chat.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,
