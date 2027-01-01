@@ -1373,7 +1373,7 @@
   patchNetwork();
 
   // ---------------------------------------------------------------- panel UI
-  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl, projAskEl, projDefBtn, projDefName;
+  var root = null, fab, panel, dot, activeEl, msgEl, listEl, btnX, btnRotate, btnFarm, btnCapture, farmCount, btnWs, wsInfoEl, wspill, wspillName, wspillWsName, wspillPath, projModal, projQEl, projListEl, projAddBtn, projBdEl, projAskEl, projDefBtn, projDefName;
   var cbAuto, cbCarry, cbMem, cbUnc, cbPc, memInfo;  var state = null;
   var pending = null;
   var sending = false;
@@ -1792,9 +1792,9 @@
       '  <div id="cr-sk-list" class="cr-sk-list"></div>',
       '  <div class="cr-sk-foot">Semua skill aktif otomatis di tiap jawaban — tanpa /slash-command.</div>',
       '</div>',
-      '<button type="button" id="cr-wspill" class="cr-wspill cr-hide" title="Workspace aktif">',
-      '  <span class="cr-wspill-ico">' + ICON_FOLDER + '</span>',
-      '  <span class="cr-wspill-t"><span id="cr-wspill-name" class="cr-wspill-name"></span><span id="cr-wspill-path" class="cr-wspill-path"></span></span>',
+      '<button type="button" id="cr-wspill" class="cr-wspill cr-hide" title="Ganti workspace">',
+      '  <span id="cr-wspill-name" class="cr-wspill-name">nlw_24 AKA Jayyo</span>',
+      '  <span class="cr-wspill-ws"><span class="cr-wspill-ico">' + ICON_FOLDER + '</span><span id="cr-wspill-wsname" class="cr-wspill-wsname"></span><span class="cr-wspill-sep">·</span><span id="cr-wspill-path" class="cr-wspill-path"></span></span>',
       '</button>',
       '<div id="cr-dock" class="cr-dock">',
       '  <button type="button" id="cr-theme-btn" class="cr-theme-btn" title="Ganti tema Claude">🎨<span>Theme</span></button>',
@@ -1830,6 +1830,7 @@
     wsInfoEl = root.querySelector('#cr-wsinfo');
     wspill = root.querySelector('#cr-wspill');
     wspillName = root.querySelector('#cr-wspill-name');
+    wspillWsName = root.querySelector('#cr-wspill-wsname');
     wspillPath = root.querySelector('#cr-wspill-path');
     projModal = root.querySelector('#cr-proj');
     projQEl = root.querySelector('#cr-pj-q');
@@ -2345,7 +2346,8 @@
     if (wsInfoEl) wsInfoEl.textContent = 'Workspace: ' + workspacePath;
     if (skillWsPathEl) skillWsPathEl.textContent = prettyPath(workspacePath);
     if (btnWs) btnWs.title = 'Workspace aktif: ' + workspacePath + ' — klik untuk pilih folder lain';
-    if (wspillName) wspillName.textContent = 'Workspace: ' + projName(workspacePath);
+    if (wspillName) wspillName.textContent = 'nlw_24 AKA Jayyo';
+    if (wspillWsName) wspillWsName.textContent = 'Workspace: ' + projName(workspacePath);
     if (wspillPath) wspillPath.textContent = prettyPath(workspacePath);
     if (wspill) wspill.title = 'Workspace aktif: ' + workspacePath + ' — klik / Ctrl+O untuk ganti';
   }

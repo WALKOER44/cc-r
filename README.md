@@ -45,9 +45,10 @@ folder** milik operator:
   selalu mendarat di `/new`). Isinya *"Mau pakai workspace mana?"* dengan
   tombol **Pakai default (tanya jawab biasa)** atau pilih workspace lain /
   tambah folder. Bisa ditutup dengan `ESC` tanpa memblokir chat.
-- **Label workspace di bawah chat:** tombol pill `Workspace: <nama> · <path>`
-  tampil di area bawah chat (bukan di panel Skill); klik pill atau `Ctrl+O`
-  untuk ganti workspace. Panel Skill sekarang hanya berisi daftar skill aktif.
+- **Label workspace di bawah chat (ala OpenCode):** widget `nlw_24 AKA Jayyo`
+  tampil di tengah-bawah area chat, dengan baris `📁 Workspace: <nama> · <path>`
+  di bawahnya; klik widget atau `Ctrl+O` untuk ganti workspace. Panel Skill
+  sekarang hanya berisi daftar skill aktif.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,
