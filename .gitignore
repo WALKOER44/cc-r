@@ -1,0 +1,31 @@
+# ==== RAHASIA / DATA RUNTIME — JANGAN PERNAH DI-COMMIT ====
+accounts.json
+cf_bundle.json
+cf_cookies.json
+cf_cookies*.json
+memory.json
+last_chat.json
+recipe.json
+1.blob
+/first_login.py
+claude_rust.db
+claude_rust.db-*
+*.db
+*.db-shm
+*.db-wal
+
+# Folder runtime & data pribadi
+data/
+profiles/
+prds/
+.webview/
+final-plugin/.cache/
+
+# ==== BUILD ARTIFACTS ====
+target/
+build/
+dist/
+scripts/__pycache__/
+__pycache__/
+*.pyc
+*.log
