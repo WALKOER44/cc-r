@@ -45,6 +45,9 @@ folder** milik operator:
   selalu mendarat di `/new`). Isinya *"Mau pakai workspace mana?"* dengan
   tombol **Pakai default (tanya jawab biasa)** atau pilih workspace lain /
   tambah folder. Bisa ditutup dengan `ESC` tanpa memblokir chat.
+- **Label workspace di bawah chat:** tombol pill `Workspace: <nama> · <path>`
+  tampil di area bawah chat (bukan di panel Skill); klik pill atau `Ctrl+O`
+  untuk ganti workspace. Panel Skill sekarang hanya berisi daftar skill aktif.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,
@@ -90,12 +93,12 @@ folder** milik operator:
   akses, lalu mengulang dengan instruksi koreksi (`WAJIB DIPATUHI`) dan
   menyertakan hasil probe bridge lokal.
 
-### 6. Riwayat sesi lokal
-- Semua percakapan tercatat di database SQLite lokal (`claude_rust.db`);
-  drawer **Sesi Tersimpan** menampilkan daftar sesi tersimpan beserta akun yang
-  memakainya dan bisa dimuat ulang kapan saja.
-- Handoff otomatis lintas akun sudah dihapus; riwayat tetap tersedia sebagai
-  arsip / referensi, bukan jalur pemindah sesi.
+### 6. Riwayat lokal (tanpa UI sesi)
+- Semua percakapan tercatat di database SQLite lokal (`claude_rust.db`) sebagai
+  arsip.
+- **UI Sesi Tersimpan sudah dihapus** — tidak ada drawer/baris sesi di panel
+  Skill maupun tombol sesi di layar. Konteks lanjut antar akun sepenuhnya lewat
+  workspace + `RINGKASAN_WORKSPACE.txt`.
 
 ### 7. Infrastruktur
 - **SQLite WAL** (`src/db.rs`): profiles, conversations, messages; semua IO di
