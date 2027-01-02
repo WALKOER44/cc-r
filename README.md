@@ -64,6 +64,14 @@ folder** milik operator:
   WebP kecil (~64 KB); gambar wallpaper WebP penuh (1600×900/1920×1080) baru
   diambil dari Rust (`assets/theme_walls.json`) saat tema dipilih, lalu
   di-cache di memori. Daftar tema memakai thumbnail 256×144, bukan gambar full.
+  Wallpaper dipasang full-bleed sampai bawah: `--cds-page-bg`/`--cds-ground`/
+  `--cds-ground-fill`/`--cds-scroll-fade-strip-color` transparan saat wallpaper
+  aktif sehingga tidak ada band gelap di area dock/composer.
+- **Tool lokal (`<cr-tool>`) tahan lama & aman:** parser JSON menormalkan kutip
+  melengkung/fence/trailing comma; `cleanChatUI` tidak menyembunyikan jawaban
+  final; rantai tool dibatasi 4 ronde / 60 detik lalu otomatis kirim ringkasan
+  (follow-up `thinking_mode=off`, `effort=low`), dengan pill progress di layar
+  dan streaming SSE follow-up (UUID di-rewrite per-event).
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,

@@ -5,6 +5,31 @@ Semua perubahan penting dicatat di file ini. Format mengikuti
 
 ## [Unreleased] — 2027-01-02
 
+### Fixed — chat & tool
+- **Wallpaper full-bleed sampai bawah:** saat tema wallpaper aktif, variabel
+  `--cds-page-bg`, `--cds-ground`, `--cds-ground-fill`, dan
+  `--cds-scroll-fade-strip-color` dibuat `transparent` (sebelumnya opaque
+  `t.bg`/`t.surface` dipakai `._lvj0q:before/after` dan fade strip di bawah
+  dock/composer), plus rule eksplisit `._lvj0q:before/after{background:transparent}`.
+- **Jawaban final tidak lagi ter-hide `cleanChatUI`:** bubble assistant yang
+  berisi jawaban + blok `<cr-tool>` hanya di-hide jika benar-benar murni tool
+  (`toolResidual()`); tag tool di text node dibuang (`stripToolTextNodes()`),
+  heading `Claude responded: <jawaban>` tidak lagi dianggap label intermediate
+  (hanya label-only yang di-hide).
+- **Tool JSON tahan kutip melengkung:** `sanitizeToolJson()`/`parseToolJsonBody()`
+  menormalkan kutip `“ ” ‘ ’`, zero-width, full-width `{}``:``,`, fence
+  markdown, dan trailing comma; parser gagal → pesan error valid via SSE
+  sintetis (tidak lagi menggantung / blank).
+- **Batas tool biar tidak "mikir" lama:** `MAX_TOOL_ROUNDS` 6 → 4 dan
+  `TOOL_TOTAL_BUDGET_MS` 60 detik; lewat batas → langsung kirim ringkasan
+  hasil tool (`summarizeToolRun()` via `syntheticValidSse`), follow-up memakai
+  `thinking_mode=off`, `effort=low`, timeout tool 65 detik.
+- **Progress pill:** `#cr-tool-prog` menampilkan status tool berjalan di atas
+  layar dan hilang otomatis saat jawaban final/error.
+- **Streaming follow-up:** `streamRewrittenResponse()` me-rewrite UUID SSE
+  per-event secara on-the-fly (tidak lagi buffer penuh), `classifyToolStart`
+  tidak menunggu 260 karakter.
+
 ### Performance — tema lebih ringan & cepat
 - **Lazy-load wallpaper:** katalog yang diinjeksi ke setiap halaman turun dari
   ~1,99 MB menjadi ~64 KB (metadata + thumbnail WebP 256×144). Data wallpaper

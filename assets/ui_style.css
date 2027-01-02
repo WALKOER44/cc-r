@@ -1739,3 +1739,26 @@ html body *:not(#cr-root):not(#cr-root *) {
 [data-cr-hid="1"] {
   display: none !important;
 }
+
+/* Pill status rantai tool (biar user lihat progres, bukan "Thinking" doang) */
+#cr-tool-prog {
+  position: fixed !important;
+  top: 58px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2147483000 !important;
+  padding: 6px 14px !important;
+  border-radius: 999px !important;
+  font: 500 12px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif !important;
+  color: #f4f4f5 !important;
+  background: rgba(20, 20, 24, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3) !important;
+  backdrop-filter: blur(12px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+  pointer-events: none !important;
+  max-width: 72vw !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}

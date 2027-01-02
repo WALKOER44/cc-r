@@ -47,7 +47,10 @@
   var ICON_SEARCH = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2"/></svg>';
   var ICON_LIST = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>';
   var COMPUTER_MARKER = 'AKSES KOMPUTER AKTIF';
-  var MAX_TOOL_ROUNDS = 6;
+  var MAX_TOOL_ROUNDS = 4;
+  // Batas total waktu rantai tool follow-up (ms). Setelah lewat, aplikasi berhenti
+  // minta ronde baru dan langsung kirim ringkasan hasil supaya UI tidak menggantung.
+  var TOOL_TOTAL_BUDGET_MS = 60000;
   var SUMMARY_FILE = 'RINGKASAN_WORKSPACE.txt';
   var SUMMARY_MARKER = 'RINGKASAN WORKSPACE';
   var probeCache = { at: 0, block: '', data: null };
@@ -77,6 +80,59 @@
       }).join(' ');
       crSend({ t: 'jslog', msg: msg.slice(0, 400) });
     } catch (e) {}
+  }
+  var toolProgEl = null;
+  // Pill status kecil di atas tengah layar selama rantai tool berjalan.
+  function toolProgress(msg) {
+    try {
+      if (msg === false || msg == null) {
+        if (toolProgEl && toolProgEl.parentNode) toolProgEl.parentNode.removeChild(toolProgEl);
+        toolProgEl = null;
+        return;
+      }
+      if (!toolProgEl || !toolProgEl.isConnected) {
+        toolProgEl = document.createElement('div');
+        toolProgEl.id = 'cr-tool-prog';
+        (document.body || document.documentElement).appendChild(toolProgEl);
+      }
+      toolProgEl.textContent = String(msg);
+    } catch (e) {}
+  }
+  function summarizeToolRun(results) {
+    var lines = [];
+    var changed = [];
+    for (var i = 0; results && i < results.length; i++) {
+      var r = results[i] || {};
+      var call = r.call || {};
+      var res = r.result || {};
+      var op = String(call.op || 'tool');
+      var target = call.path || call.to || call.from || call.cwd || '';
+      var ok = !!res.ok;
+      var detail = '';
+      if (!ok) detail = String(res.error || 'gagal').replace(/\s+/g, ' ').slice(0, 160);
+      else if (res.stdout) detail = String(res.stdout).trim().replace(/\s+/g, ' ').slice(0, 160);
+      else if (call.command) detail = String(call.command).replace(/\s+/g, ' ').slice(0, 100);
+      var line = '- ' + op + (target ? ' ' + target : '') + ': ' + (ok ? 'ok' : 'gagal') + (detail ? ' — ' + detail : '');
+      lines.push(line);
+      if ((op === 'write' || op === 'edit' || op === 'append' || op === 'remove' || op === 'move' || op === 'mkdir') && ok) changed.push(op + ' ' + target);
+    }
+    var head = 'Selesai (batas ronde/waktu tool tercapai). Ringkasan aksi yang sudah dijalankan:';
+    var body = lines.join('\n') || '- (tidak ada hasil tool)';
+    var tail = changed.length
+      ? '\n\nFile/folder yang diubah: ' + changed.join(', ') + '.\nKirim "lanjut" kalau mau diteruskan.'
+      : '\n\nKirim "lanjut" kalau mau diteruskan.';
+    return (head + '\n' + body + tail).slice(0, 6000);
+  }
+  function stripToolBlocksFromText(raw) {
+    return String(raw || '').replace(/<cr[-_ ]?tool[^>]*>[\s\S]*?<\/cr[-_ ]?tool>/gi, '').replace(/```cr[-_]?tools?[\s\S]*?```/gi, '').replace(/<cr[-_ ]?tool\b[\s\S]*$/i, '').trim();
+  }
+  function syntheticToolFailure(rawText, resultsText, turn) {
+    var why = String(rawText || '').trim();
+    if (why) why = stripToolBlocksFromText(why).slice(0, 800);
+    var msg = 'Tool call tidak bisa diproses otomatis' + (why ? ' (sisa teks: ' + why + ')' : '') + '.' +
+      (resultsText ? '\n\nHasil tool sebelumnya:\n' + resultsText.slice(0, 3000) : '') +
+      '\n\nCoba kirim ulang permintaan atau minta gue mengulang tool-nya.';
+    return syntheticValidSse(msg, turn || {});
   }
 
   function nowMs() {
@@ -457,7 +513,7 @@
       ' WORKSPACE AKTIF: ' + workspacePath + '. Kamu punya AKSES PENUH ke seluruh komputer user (Linux, macOS, maupun Windows): baca/tulis/edit/pindah/hapus file di mana saja, buat folder, dan jalankan perintah shell di PC user. Path relatif dihitung dari workspace aktif; path absolut, ~, dan .. diizinkan. exec berjalan dengan cwd workspace dan otomatis memakai shell sesuai OS (sh di Linux/macOS, cmd.exe di Windows).' +
       ' ATURAN WAJIB:' +
       ' (1) Jika user bertanya apakah kamu bisa mengakses PC/laptop-nya (mis. "lu bisa akses pc gw ga?", "bisa lihat file gw?", "bisa jalankan perintah?"): jawab singkat "Bisa." lalu WAJIB langsung buktikan dengan memanggil <cr-tool> (mis. {"op":"sysinfo"} atau {"op":"info"} atau {"op":"exec","command":"..."} yang sesuai OS). JANGAN PERNAH menjawab tidak bisa, jangan bilang kamu cuma di sandbox, jangan bilang akses PC butuh paket berbayar/premium/Upgrade, jangan bilang <cr-tool> cuma teks/protokol, jangan minta user mengetik ulang perintah. Skill [akses_pc] aktif: kamu bisa masuk direktori, hapus sampah, bikin/pindah folder, bikin/baca/tulis file. Kalau perlu izin, boleh bilang singkat "Boleh saya cek/lakukan?" tapi tetap yakin kamu bisa.' +
-      ' (2) Untuk membuat/mengedit/membaca file, melihat folder, menghapus, atau menjalankan perintah: balas HANYA satu atau lebih blok <cr-tool>{"op":"...","path":"..."}</cr-tool> (tanpa teks lain di pesan itu). Hasil tool dikirim otomatis; setelah itu lanjutkan.' +
+      ' (2) Untuk membuat/mengedit/membaca file, melihat folder, menghapus, atau menjalankan perintah: balas HANYA satu atau lebih blok <cr-tool>{"op":"...","path":"..."}</cr-tool> (tanpa teks lain di pesan itu). JSON di dalam <cr-tool> WAJIB valid: pakai tanda kutip lurus ASCII ("..."), bukan kutip melengkung (“...”), tanpa trailing comma. Hasil tool dikirim otomatis; setelah itu lanjutkan.' +
       ' Op: read{path,offset?,limit?}, write{path,content}, append{path,content}, edit{path,old,new,replace_all?}, list{path?,recursive?}, mkdir{path}, remove{path,recursive?}, move{from,to}, exec{command,cwd?,timeout_ms?}, info{}, sysinfo{}, summary{}, sessions{query?}, load_session{index?|query?}.' +
       ' (3) JANGAN HALUSINASI: jangan pernah bilang sudah membuat/mengedit/menghapus/menjalankan sesuatu tanpa hasil tool nyata. Jangan mengarang isi file, daftar folder, atau output perintah. Jika tool error, laporkan error aslinya apa adanya. Jika belum cek, panggil tool dulu.' +
       ' (4) JANGAN aneh-aneh: hapus hanya file/folder yang jelas diminta user atau jelas-jelas sampah yang sudah dikonfirmasi; jangan hapus file penting/punya orang lain secara acak; jangan pernah menghapus /, folder home, atau root workspace. Jangan jalankan perintah destruktif di luar permintaan user. Jangan ubah file di luar yang relevan dengan tugas.' +
@@ -672,7 +728,7 @@
       var sent = false;
       try { sent = crSend({ t: 'fs_tool', id: id, args: call, workspace: workspacePath }); } catch (e) {}
       if (!sent) { fin({ ok: false, error: 'bridge fs_tool tidak tersedia' }); return; }
-      setTimeout(function () { fin({ ok: false, error: 'timeout menunggu hasil tool' }); }, 130000);
+      setTimeout(function () { fin({ ok: false, error: 'timeout menunggu hasil tool' }); }, 65000);
     });
   }
 
@@ -750,6 +806,50 @@
     return out;
   }
 
+  // Model kadang menulis JSON tool dengan kutip melengkung (“ ”), spasi/zero-width,
+  // atau membungkusnya dengan teks/fence. Normalisasi dulu sebelum JSON.parse.
+  function sanitizeToolJson(raw) {
+    var t = String(raw == null ? '' : raw).trim();
+    t = t.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\u2060]/g, '');
+    t = t.replace(/[\u201C\u201D\u201E\u201F\u2033\uFF02]/g, '"');
+    t = t.replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'");
+    t = t.replace(/\uFF5B/g, '{').replace(/\uFF5D/g, '}').replace(/\uFF1A/g, ':').replace(/\uFF0C/g, ',');
+    var fm = t.match(/```(?:json|cr[-_]?tools?)?\s*([\s\S]*?)```/i);
+    if (fm) t = fm[1].trim();
+    // Ambil objek/array JSON pertama dengan kurung seimbang.
+    var startI = -1;
+    for (var i = 0; i < t.length; i++) {
+      var ch = t.charAt(i);
+      if (ch === '{' || ch === '[') { startI = i; break; }
+    }
+    if (startI >= 0) {
+      var depth = 0, inStr = false, esc = false, endI = -1;
+      for (var j = startI; j < t.length; j++) {
+        var c = t.charAt(j);
+        if (inStr) {
+          if (esc) { esc = false; continue; }
+          if (c === '\\') { esc = true; continue; }
+          if (c === '"') inStr = false;
+        } else {
+          if (c === '"') inStr = true;
+          else if (c === '{' || c === '[') depth++;
+          else if (c === '}' || c === ']') { depth--; if (depth === 0) { endI = j; break; } }
+        }
+      }
+      if (endI > startI) t = t.slice(startI, endI + 1);
+    }
+    t = t.replace(/,\s*([}\]])/g, '$1');
+    return t;
+  }
+  function parseToolJsonBody(raw) {
+    var direct = String(raw == null ? '' : raw).trim();
+    var tries = [direct, sanitizeToolJson(direct)];
+    for (var i = 0; i < tries.length; i++) {
+      if (!tries[i]) continue;
+      try { return JSON.parse(tries[i]); } catch (e) {}
+    }
+    return null;
+  }
   function parseToolCalls(text) {
     var calls = [];
     var s = String(text || '');
@@ -757,11 +857,7 @@
     var re = /<cr[-_ ]?tool[^>]*>([\s\S]*?)<\/cr[-_ ]?tool>/gi;
     while ((m = re.exec(s))) {
       var body = m[1].trim();
-      var obj = null;
-      try { obj = JSON.parse(body); } catch (e) {
-        var fm = body.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        if (fm) { try { obj = JSON.parse(fm[1].trim()); } catch (e2) {} }
-      }
+      var obj = parseToolJsonBody(body);
       if (Array.isArray(obj)) {
         for (var i = 0; i < obj.length; i++) { var n0 = normalizeToolCall(obj[i]); if (n0) calls.push(n0); }
       } else {
@@ -772,17 +868,16 @@
     if (!calls.length) {
       var re2 = /```(?:cr[-_]?tool|cr[-_]?tools|tool)\s*([\s\S]*?)```/gi;
       while ((m = re2.exec(s))) {
-        try {
-          var o2 = JSON.parse(m[1].trim());
-          if (Array.isArray(o2)) { for (var j = 0; j < o2.length; j++) { var n2 = normalizeToolCall(o2[j]); if (n2) calls.push(n2); } }
-          else { var n3 = normalizeToolCall(o2); if (n3) calls.push(n3); }
-        } catch (e3) {}
+        var o2 = parseToolJsonBody(m[1]);
+        if (Array.isArray(o2)) { for (var j = 0; j < o2.length; j++) { var n2 = normalizeToolCall(o2[j]); if (n2) calls.push(n2); } }
+        else { var n3 = normalizeToolCall(o2); if (n3) calls.push(n3); }
       }
     }
     if (!calls.length) {
       var t = s.trim();
       if (t.charAt(0) === '{' && t.charAt(t.length - 1) === '}') {
-        try { var n4 = normalizeToolCall(JSON.parse(t)); if (n4) calls.push(n4); } catch (e4) {}
+        var n4 = normalizeToolCall(parseToolJsonBody(t));
+        if (n4) calls.push(n4);
       }
     }
     return calls;
@@ -838,10 +933,11 @@
     if (/```cr[-_]?tools?\b/i.test(s)) return 'tool';
     var trimmed = s.replace(/^\s+/, '');
     if (!trimmed) return 'maybe';
-    if (/<cr(?:[-_ ]?(?:t(?:o(?:o(?:l)?)?)?)?)?\s*$/i.test(trimmed)) return 'maybe';
-    if (/```(?:cr[-_]?(?:t(?:o(?:o(?:l)?)?)?)?)?\s*$/i.test(trimmed)) return 'maybe';
-    if (trimmed.length >= 260) return 'normal';
-    return 'maybe';
+    // Tunggu hanya kalau teks masih berupa awalan tag <cr-tool> / fence ```cr-tool.
+    // Teks biasa langsung dianggap jawaban final supaya streaming jalan segera.
+    if (/^<(?:c(?:r(?:[-_ ]?(?:t(?:o(?:o(?:l)?)?)?)?)?)?)?\s*$/i.test(trimmed)) return 'maybe';
+    if (/^`{1,3}(?:c(?:r(?:[-_]?(?:t(?:o(?:o(?:l)?)?)?)?)?)?)?\s*$/i.test(trimmed)) return 'maybe';
+    return 'normal';
   }
 
   function briefToolCall(c) {
@@ -962,6 +1058,94 @@
     return new Response(new TextEncoder().encode(parts.join('')), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }
 
+  // Stream SSE (sebagian sudah terbaca di firstChunks + sisa reader) dengan
+  // rewrite UUID per-event secara on-the-fly. Jadi jawaban final follow-up
+  // langsung streaming ke UI, tidak ditahan sampai seluruh stream selesai.
+  function streamRewrittenResponse(firstChunks, reader, resp, body, origTurn, meta) {
+    var dec = new TextDecoder('utf-8');
+    var enc = new TextEncoder();
+    var pairs = [];
+    var repl = 0;
+    function addPair(from, to) {
+      if (!from || !to || from === to) return;
+      for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i][0] === from) { pairs[i][1] = to; return; }
+      }
+      pairs.push([from, to]);
+    }
+    var turn = (body && body.turn_message_uuids && typeof body.turn_message_uuids === 'object') ? body.turn_message_uuids : {};
+    addPair(turn.assistant_message_uuid, origTurn.assistUuid);
+    addPair(turn.human_message_uuid, origTurn.humanUuid);
+    addPair(body && body.completion_request_id, origTurn.compReqId);
+    addPair(meta && meta.assistantUuid, origTurn.assistUuid);
+    addPair(meta && meta.humanUuid, origTurn.humanUuid);
+    function rewriteEvent(evt) {
+      // Pelajari UUID dari message_start (event pertama stream follow-up).
+      var dm = evt.match(/data:\s*(\{[^\n]*\})/);
+      if (dm) {
+        try {
+          var o = JSON.parse(dm[1]);
+          if (o && o.type === 'message_start' && o.message) {
+            addPair(o.message.uuid, origTurn.assistUuid);
+            addPair(o.message.parent_uuid, origTurn.humanUuid);
+          }
+        } catch (eP) {}
+      }
+      var out = evt;
+      for (var i = 0; i < pairs.length; i++) {
+        var from = pairs[i][0], to = pairs[i][1];
+        if (!from || !to || from === to) continue;
+        var parts = out.split(from);
+        if (parts.length > 1) { repl += parts.length - 1; out = parts.join(to); }
+      }
+      return out;
+    }
+    var buf = '';
+    var logged = false;
+    function processBytes(bytes) {
+      buf += dec.decode(bytes, { stream: true });
+      var out = '';
+      while (true) {
+        var m = /\r?\n\r?\n/.exec(buf);
+        if (!m) break;
+        var end = m.index + m[0].length;
+        var evt = buf.slice(0, end);
+        buf = buf.slice(end);
+        out += rewriteEvent(evt);
+      }
+      return out;
+    }
+    var fi = 0;
+    var stream = new ReadableStream({
+      pull: function (controller) {
+        function pushOut(s) { if (s) { try { controller.enqueue(enc.encode(s)); } catch (e) {} } }
+        if (fi < firstChunks.length) {
+          pushOut(processBytes(firstChunks[fi++]));
+          return;
+        }
+        return reader.read().then(function (r) {
+          if (r.done) {
+            var rest = '';
+            buf += dec.decode();
+            if (buf) { rest = rewriteEvent(buf); buf = ''; }
+            pushOut(rest);
+            if (!logged) {
+              logged = true;
+              log('sse identity stream rewritten', 'repl=' + repl, 'to=' + String(origTurn.assistUuid || '').slice(0, 8));
+            }
+            try { controller.close(); } catch (eC) {}
+            return;
+          }
+          pushOut(processBytes(r.value));
+        }).catch(function (e) {
+          try { controller.error(e); } catch (e2) {}
+        });
+      },
+      cancel: function (reason) { try { reader.cancel(reason); } catch (e) {} }
+    });
+    return new Response(stream, { status: resp.status, statusText: resp.statusText, headers: sseSafeHeaders(resp) });
+  }
+
   function handleToolStream(resp, body, round, nextRound, reqUrl, opts) {
     var reader = resp.body.getReader();
     var dec = new TextDecoder('utf-8');
@@ -986,21 +1170,16 @@
     }
     return readUntil().then(function (state) {
       if (state === 'normal') {
+        toolProgress(false);
         // Follow-up setelah tool: buffer + rewrite UUID stream ke turn asli
         // supaya UI mengganti "Thinking" dengan jawaban final.
         if (opts.origTurn) {
-          return readAllChunks(reader, chunks).then(function () {
-            var raw = new TextDecoder('utf-8').decode(concatU8(chunks));
-            var m2 = {};
-            extractSseAssistantText(raw, m2);
-            var fixed = rewriteSseIdentity(raw, body, m2, opts.origTurn);
-            return new Response(new TextEncoder().encode(fixed), {
-              status: resp.status, statusText: resp.statusText, headers: sseSafeHeaders(resp)
-            });
-          });
+          // Rewrite UUID sambil streaming (jangan tunggu readAllChunks selesai).
+          return streamRewrittenResponse(chunks, reader, resp, body, opts.origTurn, meta);
         }
         return passthroughResponse(chunks, reader, resp);
       }
+      toolProgress('⚙ Menjalankan tool (ronde ' + (round + 1) + ')…');
       function drain() {
         return reader.read().then(function (r) {
           if (r.done) return;
@@ -1013,18 +1192,21 @@
         text += dec.decode();
         var assistantText = extractSseAssistantText(text, meta);
         var calls = parseToolCalls(assistantText);
-        var rawBytes = concatU8(chunks);
+        var turnF = opts.origTurn || {
+          assistUuid: (body.turn_message_uuids && body.turn_message_uuids.assistant_message_uuid) || meta.assistantUuid || '',
+          humanUuid: (body.turn_message_uuids && body.turn_message_uuids.human_message_uuid) || meta.humanUuid || ''
+        };
         if (!calls.length) {
-          log('tool stream: no calls', 'round=' + round);
-          return new Response(rawBytes, { status: resp.status, statusText: resp.statusText, headers: sseSafeHeaders(resp) });
+          // Tag tool ada tapi JSON tidak bisa diparse (mis. kutip melengkung / rusak).
+          // Jangan biarkan UI menggantung tanpa jawaban: kirim ringkasan error valid.
+          log('tool stream: parse failed', 'round=' + round, 'head=' + assistantText.replace(/\s+/g, ' ').slice(0, 180));
+          toolProgress(false);
+          return syntheticToolFailure(assistantText, opts.lastResults || '', turnF);
         }
         if (opts.finalOnly || round >= MAX_TOOL_ROUNDS) {
           log('tool stream: limit reached, clean summary', 'round=' + round, 'calls=' + calls.length);
+          toolProgress(false);
           var clean = cleanToolText(assistantText) || 'Selesai. Tool sudah dijalankan.';
-          var turnF = opts.origTurn || {
-            assistUuid: (body.turn_message_uuids && body.turn_message_uuids.assistant_message_uuid) || meta.assistantUuid || '',
-            humanUuid: (body.turn_message_uuids && body.turn_message_uuids.human_message_uuid) || meta.humanUuid || ''
-          };
           return syntheticValidSse(clean, turnF);
         }
         var results = [];
@@ -1032,34 +1214,49 @@
         for (var ci = 0; ci < calls.length; ci++) {
           (function (call) {
             chain = chain.then(function () {
+              var tgt = call.path || call.from || call.command || '';
+              toolProgress('⚙ ' + String(call.op || 'tool') + ' ' + String(tgt).slice(0, 60));
               log('tool call', call.op, call.path || call.from || call.command || '');
               return runLocalTool(call).then(function (res) {
                 results.push({ call: call, result: res });
                 log('tool result', call.op, res && res.ok ? 'ok' : ('err ' + (res && res.error || '')));
+                toolProgress('✓ ' + String(call.op || 'tool') + ' selesai (' + (results.length + '/' + calls.length) + ')');
               });
             });
           })(calls[ci]);
         }
         return chain.then(function () {
+          var origTurn = opts.origTurn;
+          if (!origTurn) {
+            var turn0 = (body.turn_message_uuids && typeof body.turn_message_uuids === 'object') ? body.turn_message_uuids : {};
+            origTurn = {
+              assistUuid: turn0.assistant_message_uuid || meta.assistantUuid || '',
+              humanUuid: turn0.human_message_uuid || meta.humanUuid || '',
+              compReqId: body.completion_request_id || ''
+            };
+          }
+          var nextRoundNo = round + 1;
+          var elapsed = nowMs() - (opts.chainStart || nowMs());
+          var hitRounds = nextRoundNo >= MAX_TOOL_ROUNDS;
+          var hitBudget = elapsed >= TOOL_TOTAL_BUDGET_MS;
+          if (hitRounds || hitBudget) {
+            log('tool rounds stop', 'next=' + nextRoundNo, 'elapsed_ms=' + Math.round(elapsed),
+              'reason=' + (hitRounds ? 'max_rounds' : 'time_budget'));
+            toolProgress(false);
+            return syntheticValidSse(summarizeToolRun(results), origTurn);
+          }
           return resolveToolParentUuid(meta.assistantUuid, reqUrl).then(function (uuid) {
-            var origTurn = opts.origTurn;
-            if (!origTurn) {
-              var turn0 = (body.turn_message_uuids && typeof body.turn_message_uuids === 'object') ? body.turn_message_uuids : {};
-              origTurn = {
-                assistUuid: turn0.assistant_message_uuid || meta.assistantUuid || '',
-                humanUuid: turn0.human_message_uuid || meta.humanUuid || '',
-                compReqId: body.completion_request_id || ''
-              };
-            }
-            var nextOpts = { finalOnly: (round + 1) >= MAX_TOOL_ROUNDS, origTurn: origTurn };
-            var follow = '[TOOL LOKAL RONDE ' + (round + 1) + ' — HASIL]\n' + formatToolResults(results) +
+            var nextOpts = { finalOnly: nextRoundNo >= MAX_TOOL_ROUNDS, origTurn: origTurn, chainStart: opts.chainStart || nowMs(), lastResults: formatToolResults(results).slice(0, 4000) };
+            var follow = '[TOOL LOKAL RONDE ' + nextRoundNo + ' — HASIL]\n' + formatToolResults(results) +
               '\n\nLanjutkan. Jangan ulangi tool call yang sudah sukses. Jika masih perlu tool, balas HANYA blok <cr-tool>...</cr-tool>. Jika sudah selesai, berikan jawaban final lengkap ke user (sebutkan path file/folder yang sudah dibuat atau diubah).';
             if (nextOpts.finalOnly) follow += '\n\nBATAS TOOL TERCAPAI. JANGAN panggil tool lagi; tulis ringkasan final untuk user.';
             var nextBody = Object.assign({}, body);
             nextBody.prompt = follow;
             if (uuid) nextBody.parent_message_uuid = uuid;
-            // Follow-up tool rounds tidak perlu extended thinking; ini yang bikin tiap ronde nunggu 10-20 dtk.
+            // Follow-up tool rounds dibuat seringan mungkin: tanpa extended thinking,
+            // effort rendah, supaya tidak ada lagi "Thinking" berjam-jam.
             try { nextBody.thinking_mode = 'off'; } catch (eFast) {}
+            try { nextBody.effort = 'low'; } catch (eEff) {}
             try {
               if (nextBody.turn_message_uuids && typeof nextBody.turn_message_uuids === 'object') {
                 var freshTurn = Object.assign({}, nextBody.turn_message_uuids);
@@ -1070,8 +1267,9 @@
               if (nextBody.completion_request_id) nextBody.completion_request_id = newUuidV4();
             } catch (eTurn) {}
             try { lastToolFallback = 'Hasil tool yang sudah dijalankan di PC user:\n' + formatToolResults(results).slice(0, 6000); } catch (eFb) { lastToolFallback = ''; }
-            log('tool followup round', round + 1, 'parent=' + (uuid || (body.parent_message_uuid || '')).slice(0, 12), 'calls=' + calls.length);
-            return nextRound(nextBody, round + 1, nextOpts);
+            toolProgress('⚙ Menyusun jawaban (ronde ' + nextRoundNo + ')...');
+            log('tool followup round', nextRoundNo, 'parent=' + (uuid || (body.parent_message_uuid || '')).slice(0, 12), 'calls=' + calls.length, 'elapsed_ms=' + Math.round(elapsed));
+            return nextRound(nextBody, nextRoundNo, nextOpts);
           });
         });
       });
@@ -1151,7 +1349,7 @@
               if (!computerAccess) return resp;
               return handleToolStream(resp, b, round, function (nextBody, nextRound, nextOpts) {
                 return sendRound(nextBody, nextRound, attempt, nextOpts);
-              }, reqUrl, opts);
+              }, reqUrl, Object.assign({}, opts, { chainStart: tInject }));
             });
           }
           function attemptLoop() {
@@ -1166,6 +1364,7 @@
           }
           return attemptLoop();
         }).catch(function (err) {
+          toolProgress(false);
           var em = String((err && err.message) || err).slice(0, 220);
           log('fetchCompletion error:', em);
           crSend({ t: 'jslog', msg: 'fetchCompletion r' + round + ': ' + em });
@@ -1175,6 +1374,7 @@
               assistUuid: (b.turn_message_uuids && b.turn_message_uuids.assistant_message_uuid) || '',
               humanUuid: (b.turn_message_uuids && b.turn_message_uuids.human_message_uuid) || ''
             };
+            toolProgress(false);
             return syntheticValidSse(lastToolFallback + '\n\n(Jawaban final dari server gagal dimuat; ini hasil tool lokal yang sudah sukses dijalankan.)', fbTurn);
           }
           throw err;
@@ -3301,8 +3501,6 @@
           var accentSoft = t.accent + '33';
           var baseVars =
             ':root,:root[data-mode],html,body,[data-theme]{' +
-            '--cds-ground:' + (t.wallpaper ? t.surface : t.bg) + '!important;' +
-            '--cds-ground-fill:' + t.surface + '!important;' +
             '--cds-ground-line:' + t.border + '!important;' +
             '--cds-surface:' + t.surface + '!important;' +
             '--cds-bg:' + t.bg + '!important;' +
@@ -3314,16 +3512,20 @@
             '--cds-border-accent:' + t.accent + '!important;' +
             '--cds-border-strong:' + t.border + '!important;' +
             '--cds-bg-accent-layer:' + accentSoft + '!important;' +
-            '--cds-page-bg:' + t.bg + '!important;' +
+            '--cds-page-bg:' + (t.wallpaper ? 'transparent' : t.bg) + '!important;' +
+            '--cds-ground:' + (t.wallpaper ? 'transparent' : t.bg) + '!important;' +
+            '--cds-ground-fill:' + (t.wallpaper ? 'transparent' : t.surface) + '!important;' +
+            '--cds-scroll-fade-strip-color:' + (t.wallpaper ? 'transparent' : t.bg) + '!important;' +
             '--bg-000:' + t.bg + '!important;--bg-100:' + t.bg + '!important;' +
             '--bg-200:' + t.surface + '!important;--bg-300:' + t.surface + '!important;' +
             '--bg-400:' + t.border + '!important;--bg-500:' + t.border + '!important;}';
           var wallSrc = t.wallpaper || t.thumb || '';
           if (wallSrc) {
             css = baseVars +
-              'html{background-color:' + t.bg + '!important;background-image:url("' + wallSrc + '")!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}' +
-              'body{background:transparent!important;color:' + t.text + '!important;}' +
-              'body>div,#__next,#root,[role="main"],main,main>div,#main-content{background-color:transparent!important;color:' + t.text + '!important;}' +
+              'html{min-height:100%!important;background-color:' + t.bg + '!important;background-image:url("' + wallSrc + '")!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}' +
+              'body{min-height:100vh!important;background:transparent!important;color:' + t.text + '!important;}' +
+              'body>div,#__next,#root,[role="main"],main,main>div,#main-content,body>div>div{background-color:transparent!important;color:' + t.text + '!important;}' +
+              '._lvj0q:before,._lvj0q:after{background:transparent!important;}' +
               '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.surface + '!important;}' +
               'aside,nav{background-color:' + (t.sidebar || t.surface) + '!important;backdrop-filter:blur(20px) saturate(150%)!important;-webkit-backdrop-filter:blur(20px) saturate(150%)!important;}';
           } else {
@@ -4458,6 +4660,33 @@
     }
     return s;
   }
+  // Sisa teks jawaban setelah membuang label "Claude responded:" + blok tool mentah
+  // (termasuk tag yang belum tertutup saat masih streaming). Dipakai untuk memutuskan
+  // apakah bubble assistant murni scaffolding tool (boleh di-hide) atau berisi jawaban.
+  function toolResidual(s) {
+    var t = String(s || '');
+    t = t.replace(/^\s*(?:Claude responded|Claude menjawab|You said|Anda berkata)\s*:?\s*/i, '');
+    t = t.replace(/<cr[-_ ]?tool\b[^>]*>[\s\S]*?<\/cr[-_ ]?tool>/gi, '');
+    t = t.replace(/```cr[-_]?tools?[\s\S]*?```/gi, '');
+    t = t.replace(/<cr[-_ ]?tool\b[\s\S]*$/i, '');
+    t = t.replace(/```cr[-_]?tools?[\s\S]*$/i, '');
+    return t.trim();
+  }
+  // Buang tag tool mentah dari text node di dalam bubble yang juga memuat jawaban final.
+  function stripToolTextNodes(root) {
+    try {
+      if (!root || !document.createTreeWalker) return false;
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      var tn, changed = false;
+      while ((tn = walker.nextNode())) {
+        var v = tn.nodeValue || '';
+        if (!/<cr[-_ ]?tool\b/i.test(v)) continue;
+        var nv = v.replace(/<cr[-_ ]?tool\b[^>]*>[\s\S]*?<\/cr[-_ ]?tool>/gi, '').replace(/```cr[-_]?tools?[\s\S]*?```/gi, '');
+        if (nv !== v) { tn.nodeValue = nv; changed = true; }
+      }
+      return changed;
+    } catch (e) { return false; }
+  }
   function cleanChatUI() {
     try {
       var users = document.querySelectorAll('[data-testid="user-message"]');
@@ -4544,9 +4773,28 @@
         // Pesan antara yang berisi tag <cr-tool> mentah: sembunyikan seluruh bubble-nya.
         // Jangan pernah masuk ke cabang interRe dulu, karena itu hanya menyembunyikan H3 judul
         // dan menyisakan teks tool mentah / ringkasan thinking ke user.
-        if (/<cr[-_ ]?tool\b/i.test(at)) {
-          hideIntermediate(a, 'tool-msg', at);
-          continue;
+        if (/<cr[-_ ]?tool\b|```cr[-_]?tools?\b/i.test(at)) {
+          var residual = toolResidual(at);
+          if (!residual) {
+            // Bubble hanya berisi scaffolding tool mentah (belum/tanpa jawaban): aman di-hide.
+            hideIntermediate(a, 'tool-msg', at);
+            continue;
+          }
+          // Bubble berisi jawaban final + teks tool mentah: JANGAN hide bubble.
+          // Buang tag tool dari text node, lalu hide hanya blok yang isinya murni tool.
+          stripToolTextNodes(a);
+          try {
+            var toolBlocks = a.querySelectorAll('pre, code, p, li, div, span');
+            for (var tb = 0; tb < toolBlocks.length; tb++) {
+              var blk = toolBlocks[tb];
+              if (blk === a) continue;
+              var btxt = blk.textContent || '';
+              if (!btxt || btxt.length >= at.length) continue;
+              if (!/<cr[-_ ]?tool\b|```cr[-_]?tools?\b/i.test(btxt)) continue;
+              if (!toolResidual(btxt)) hideIntermediate(blk, 'tool-block', btxt);
+            }
+          } catch (eToolBlk) {}
+          // lanjut ke penanganan label "Claude responded:" di bawah
         }
         // Untuk kartu gabungan "Claude responded:"/"You said:" cari elemen terdalam yang cocok supaya
         // tidak menghapus jawaban final yang mungkin berada di wrapper yang sama.
@@ -4564,7 +4812,13 @@
               if (protectEl(cand)) continue;
               var ct = cand.textContent || '';
               if (!ct.trim() || ct.length >= aLen) continue;
-              if (!interRe.test(ct) && !/^(?:Claude responded|You said|Anda berkata|Claude menjawab)\b/i.test(ct.trim())) continue;
+              var ctNorm = ct.replace(/\s+/g, ' ').trim();
+              // HANYA hide label murni ("Claude responded:" tanpa isi) atau elemen yang
+              // isinya murni tag tool. Heading yang memuat teks jawaban (mis.
+              // "Claude responded: Halo!") TIDAK boleh di-hide — itu jawaban final.
+              var isLabelOnly = /^(?:Claude responded|Claude menjawab|You said|Anda berkata)\s*:?\s*$/i.test(ctNorm);
+              var isToolOnly = /<cr[-_ ]?tool\b|```cr[-_]?tools?\b/i.test(ctNorm) && !toolResidual(ctNorm);
+              if (!isLabelOnly && !isToolOnly) continue;
               if (cand.children.length > 3) continue;
               var tg = (cand.tagName || '').toUpperCase();
               if (tg !== 'H1' && tg !== 'H2' && tg !== 'H3' && tg !== 'H4' && tg !== 'H5' && tg !== 'H6' && ct.length > 160) continue;
