@@ -60,6 +60,10 @@ folder** milik operator:
   `assets/theme_catalog.json`. Tema animasi CSS (`Aurora Borealis`,
   `Synthwave Sunset`, `Nebula Drift`, `Sakura Dusk`) dan tema video
   (`Maomao Hypnotic`) sudah dihapus — tidak ada runtime `<video>`/GStreamer.
+  **Ringan & cepat:** katalog yang disuntik ke halaman hanya metadata + thumbnail
+  WebP kecil (~64 KB); gambar wallpaper WebP penuh (1600×900/1920×1080) baru
+  diambil dari Rust (`assets/theme_walls.json`) saat tema dipilih, lalu
+  di-cache di memori. Daftar tema memakai thumbnail 256×144, bukan gambar full.
 - `RINGKASAN_WORKSPACE.txt` di root workspace dibuat & di-update otomatis
   (`CR-AUTO:START` … `CR-AUTO:END`): lokasi, jumlah file/folder, isi utama,
   file terakhir berubah. Bagian manual (`Tentang`, `Status Pekerjaan`,

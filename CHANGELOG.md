@@ -3,6 +3,21 @@
 Semua perubahan penting dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/) dan penomoran versi SemVer.
 
+## [Unreleased] — 2027-01-02
+
+### Performance — tema lebih ringan & cepat
+- **Lazy-load wallpaper:** katalog yang diinjeksi ke setiap halaman turun dari
+  ~1,99 MB menjadi ~64 KB (metadata + thumbnail WebP 256×144). Data wallpaper
+  penuh (WebP q80, 1600×900/1920×1080) dipisah ke `assets/theme_walls.json`
+  dan dikirim Rust lewat pesan `theme_wall` saat tema dipilih, lalu di-cache
+  di memori (`window.__crThemeWall`, `_wallAsked`). Perubahan tema instan
+  (thumbnail langsung tampil, wallpaper penuh menyusul).
+- **Gambar dioptimalkan:** semua wallpaper dikonversi JPEG → WebP (total
+  1,45 MB → ~0,94 MB); panel Theme memakai thumbnail kecil (total ~44 KB)
+  sehingga tidak mendekode 11 gambar full-res saat dibuka.
+- `src/main.rs`: tambah `theme_wall_uri()` + handler pesan `theme_wall`.
+- **Binary lebih kencang:** `[profile.release]` di `Cargo.toml` — `opt-level=3`, `lto="thin"`, `codegen-units=1`, `strip=true` (binary 5,9 MB → 5,2 MB).
+
 ## [Unreleased] — 2027-01-01
 
 ### Changed — tema foto only (tanpa animasi CSS / video)

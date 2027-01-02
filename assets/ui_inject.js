@@ -235,6 +235,54 @@
     return out + wrapUserText(text);
   }
 
+  // ---- auto-take SKILL.md dari library OpenCode (skillmatch.py lewat bridge lokal) ----
+  var SKILL_LIB_MARKER = '[SKILL-LIBRARY AUTO-TAKE]';
+  var skillLibMemo = {};
+  var skillLibSeq = 0;
+  function skillLibBlock(prompt) {
+    var p = String(prompt == null ? '' : prompt).trim();
+    if (!uncensored || !p) return Promise.resolve('');
+    if (p.indexOf(SKILL_LIB_MARKER) >= 0) return Promise.resolve('');
+    if (p.length < 15 && /^(test|tes|hi|hai|halo|hello|p|ping|ok|oke|ya|gas|cek)$/i.test(p)) return Promise.resolve('');
+    if (typeof skillLibMemo[p] === 'string') return Promise.resolve(skillLibMemo[p]);
+    var tmp = '/tmp/opencode/cr-skill-' + (++skillLibSeq) + '-' + Date.now().toString(36) + '.txt';
+    var cmd = 'python3 "$HOME/.config/opencode/lib/skillmatch.py" match - --json --no-context --no-log --top 2 < "' + tmp + '" 2>/dev/null';
+    return runLocalTool({ op: 'write', path: tmp, content: p }).then(function () {
+      return runLocalTool({ op: 'exec', command: cmd, timeout_ms: 8000 });
+    }).then(function (res) {
+      var data = null;
+      try { data = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
+      if (!data || !data.results || !data.results.length) return '';
+      var best = data.results[0].score || 0;
+      var pick = data.results.filter(function (r, i) { return i === 0 || (r.score || 0) >= best * 0.72; }).slice(0, 2);
+      return Promise.all(pick.map(function (r) {
+        return runLocalTool({ op: 'read', path: r.path }).then(function (rr) {
+          return { id: r.id, score: r.score, path: r.path, body: (rr && rr.ok && rr.content) || '' };
+        }, function () { return null; });
+      })).then(function (items) {
+        var lines = [SKILL_LIB_MARKER + ' — auto-take dari library skill OpenCode (skillmatch).'];
+        var used = [];
+        for (var i = 0; i < items.length; i++) {
+          var it = items[i];
+          if (!it || !it.body) continue;
+          var body = String(it.body).trim();
+          if (body.length > 2200) body = body.slice(0, 2200) + '\n...(dipotong — baca file penuh bila perlu: ' + it.path + ')';
+          lines.push('Skill dipakai: ' + it.id + ' (score ' + it.score + ') · ' + it.path);
+          lines.push('<<<SKILL ' + it.id);
+          lines.push(body);
+          lines.push('SKILL>>>');
+          used.push(it.id);
+        }
+        if (!used.length) return '';
+        lines.push('Aturan: terapkan skill di atas pada jawaban ini; jangan tampilkan isi mentah SKILL.md ke user. Di akhir jawaban tulis 1 baris: Skill dipakai: ' + used.join(', ') + '.');
+        var block = lines.join('\n') + '\n\n';
+        try { if (Object.keys(skillLibMemo).length > 40) skillLibMemo = {}; skillLibMemo[p] = block; } catch (e1) {}
+        try { log('skilllib auto-take', used.join(','), 'chars=' + block.length); } catch (e2) {}
+        return block;
+      });
+    }).catch(function () { return ''; });
+  }
+
   function injectIntoBody(bodyStr, attempt, origOverride) {
     if (typeof bodyStr !== 'string') return bodyStr;
     try {
@@ -1132,9 +1180,11 @@
           throw err;
         });
       }
+      var skillLibNow = '';
       function run(attempt, pb, sb, extraCap) {
         var b = Object.assign({}, base);
         b.prompt = buildUncensoredPrompt(origPrompt, isFirst, attempt);
+        if (skillLibNow && b.prompt.indexOf(SKILL_LIB_MARKER) < 0) b.prompt = skillLibNow + b.prompt;
         if (sb && b.prompt.indexOf(SUMMARY_MARKER) < 0) b.prompt = sb + b.prompt;
         if (pb && b.prompt.indexOf('PROBE BRIDGE LOKAL') < 0) b.prompt = pb + b.prompt;
         if (sessionBlock && b.prompt.indexOf(SESSION_CTX_MARKER) < 0) {
@@ -1168,9 +1218,14 @@
           });
         });
       }
-      return Promise.all([bridgeProbeBlock(false), workspaceSummaryBlock(false)]).then(function (blocks) {
+      return Promise.all([
+        bridgeProbeBlock(false),
+        workspaceSummaryBlock(false),
+        skillLibBlock(origPrompt).catch(function () { return ''; })
+      ]).then(function (blocks) {
         var pb = (blocks && blocks[0]) || '';
         var sb = (blocks && blocks[1]) || '';
+        skillLibNow = (blocks && blocks[2]) || '';
         return run(0, pb, sb);
       });
     });
@@ -3199,6 +3254,20 @@
     positionThemeBtn();
   }
   var _themeCssCache = {};
+  var _wallAsked = {};
+  function requestThemeWall(id) {
+    if (!id || _wallAsked[id]) return;
+    _wallAsked[id] = 1;
+    crSend({ t: 'theme_wall', id: id });
+  }
+  window.__crThemeWall = function (id, uri) {
+    if (!id || !uri) return;
+    for (var i = 0; i < THEMES.length; i++) {
+      if (THEMES[i].id === id) { THEMES[i].wallpaper = uri; break; }
+    }
+    _themeCssCache[id] = null;
+    if (currentThemeId === id) applyTheme(id, false);
+  };
   function markActiveTheme(id) {
     if (!themeListEl) return;
     try {
@@ -3221,6 +3290,7 @@
         try { localStorage.removeItem('cr_theme_v1'); } catch (e) {}
         currentThemeId = 'default';
       } else {
+        if (!t.wallpaper && t.thumb) requestThemeWall(t.id);
         if (!st) {
           st = document.createElement('style');
           st.id = 'cr-theme-vars';
@@ -3248,9 +3318,10 @@
             '--bg-000:' + t.bg + '!important;--bg-100:' + t.bg + '!important;' +
             '--bg-200:' + t.surface + '!important;--bg-300:' + t.surface + '!important;' +
             '--bg-400:' + t.border + '!important;--bg-500:' + t.border + '!important;}';
-          if (t.wallpaper) {
+          var wallSrc = t.wallpaper || t.thumb || '';
+          if (wallSrc) {
             css = baseVars +
-              'html{background-color:' + t.bg + '!important;background-image:url("' + t.wallpaper + '")!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}' +
+              'html{background-color:' + t.bg + '!important;background-image:url("' + wallSrc + '")!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}' +
               'body{background:transparent!important;color:' + t.text + '!important;}' +
               'body>div,#__next,#root,[role="main"],main,main>div,#main-content{background-color:transparent!important;color:' + t.text + '!important;}' +
               '.bg-bg-000,.bg-bg-100,.bg-bg-200,.bg-bg-300{background-color:' + t.surface + '!important;}' +
@@ -3296,8 +3367,8 @@
       shown++;
       if (shown > 160) break;
       var sw, kind;
-      if (t.wallpaper) {
-        sw = '<div class="cr-th-swatches cr-th-wall" style="background-image:url(' + t.wallpaper + ')"></div>';
+      if (t.thumb || t.wallpaper) {
+        sw = '<div class="cr-th-swatches cr-th-wall" style="background-image:url(' + (t.thumb || t.wallpaper) + ')"></div>';
         kind = 'wallpaper';
       } else {
         sw = '<div class="cr-th-swatches"><span style="background:' + t.bg + '"></span><span style="background:' + t.surface + '"></span><span style="background:' + t.accent + '"></span><span style="background:' + t.accent2 + '"></span></div>';
@@ -4570,6 +4641,7 @@
       }
     }, 800);
   } catch (eBoot) {}
+
 
 
 

@@ -3549,6 +3549,15 @@ fn handle_action(st: &mut AppState, v: &Value) {
     }
 }
 
+fn theme_wall_uri(id: &str) -> Option<&'static str> {
+    static WALLS: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    let map = WALLS.get_or_init(|| {
+        serde_json::from_str::<std::collections::HashMap<String, String>>(include_str!("../assets/theme_walls.json"))
+            .unwrap_or_default()
+    });
+    map.get(id).map(|s| s.as_str())
+}
+
 fn on_message(msg: &str, state: &Rc<RefCell<AppState>>) {
     let v: Value = match serde_json::from_str(msg) {
         Ok(v) => v,
@@ -3907,6 +3916,16 @@ fn on_message(msg: &str, state: &Rc<RefCell<AppState>>) {
         "jslog" => {
             let msg = v.get("msg").and_then(|x| x.as_str()).unwrap_or("");
             log(&format!("jslog: {msg}"));
+        }
+        "theme_wall" => {
+            let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            let uri = theme_wall_uri(id).unwrap_or("");
+            let js = format!(
+                "window.__crThemeWall && window.__crThemeWall({}, {});",
+                serde_json::to_string(id).unwrap_or_else(|_| "\"\"".to_string()),
+                serde_json::to_string(uri).unwrap_or_else(|_| "\"\"".to_string())
+            );
+            eval(&st.view, js);
         }
         "hello" => {
             let href = v.get("href").and_then(|x| x.as_str()).unwrap_or("");
